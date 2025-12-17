@@ -103,6 +103,103 @@ def find_field_value(form_data, field_pattern):
     
     return None
 
+def extract_skill_data(form_data, skill_name):
+    """
+    Extraheer skill waarde en proficiency tick uit form_data.
+    
+    Args:
+        form_data: Dictionary met form field namen en waarden
+        skill_name: Naam van de skill (bijv. 'Acrobatics', 'Animal Handling', 'Sleight of Hand')
+    
+    Returns:
+        Tuple van (skill_value, skill_prof_value) of (None, None) als niet gevonden
+    """
+    # Normaliseer skill naam voor field matching
+    skill_name_normalized = skill_name.replace(' ', '')
+    skill_name_lower = skill_name.lower()
+    
+    # Speciale cases voor field namen die anders zijn
+    special_cases = {
+        'Animal Handling': ('Animal', 'AnimalHandlingProf'),
+        'Sleight of Hand': ('SleightofHand', 'SleightOfHandProf'),
+    }
+    
+    # Probeer verschillende varianten van field namen voor skill waarde
+    skill_value = None
+    if skill_name in special_cases:
+        skill_value = find_field_value(form_data, special_cases[skill_name][0])
+    if not skill_value:
+        skill_value = find_field_value(form_data, skill_name)
+    if not skill_value:
+        skill_value = find_field_value(form_data, skill_name_normalized)
+    
+    # Probeer proficiency field
+    skill_prof_value = None
+    if skill_name in special_cases:
+        skill_prof_value = find_field_value(form_data, special_cases[skill_name][1])
+    if not skill_prof_value:
+        skill_prof_value = find_field_value(form_data, f'{skill_name}Prof')
+    if not skill_prof_value:
+        skill_prof_value = find_field_value(form_data, f'{skill_name_normalized}Prof')
+    
+    if skill_value:
+        skill_value = str(skill_value).strip()
+    else:
+        skill_value = None
+    
+    if skill_prof_value:
+        skill_prof_value = str(skill_prof_value).strip()
+        if not skill_prof_value:
+            skill_prof_value = None
+    else:
+        skill_prof_value = None
+    
+    return (skill_value, skill_prof_value)
+
+def fill_skill_data(filled_data, template_fields, character_data, skill_name):
+    """
+    Vul skill waarde en tick in de output PDF.
+    
+    Args:
+        filled_data: Dictionary met data die ingevuld moet worden
+        template_fields: Dictionary met beschikbare template fields
+        character_data: Dictionary met geëxtraheerde character data
+        skill_name: Naam van de skill (bijv. 'Acrobatics', 'Animal Handling')
+    
+    Returns:
+        True als skill data is ingevuld, False anders
+    """
+    # Normaliseer skill naam voor field matching
+    skill_name_normalized = skill_name.replace(' ', '')
+    
+    # Data keys gebruiken lowercase met underscores
+    skill_key = skill_name.lower().replace(' ', '_')
+    skill_prof_key = f'{skill_key}_prof'
+    
+    # Output field namen
+    skill_score_field = f'{skill_name} Score'
+    skill_tick_field = f'{skill_name} Tick'
+    
+    filled = False
+    
+    # Vul skill waarde in
+    if character_data.get(skill_key):
+        if skill_score_field in template_fields:
+            filled_data[skill_score_field] = character_data[skill_key]
+            print(f"  {skill_name} -> {skill_score_field} = {character_data[skill_key]}")
+            filled = True
+    
+    # Vul skill tick in als proficiency is aangevinkt
+    if character_data.get(skill_prof_key):
+        prof_value = str(character_data[skill_prof_key]).strip()
+        if prof_value:
+            if skill_tick_field in template_fields:
+                filled_data[skill_tick_field] = True
+                print(f"  {skill_name} Tick -> {skill_tick_field} = True (proficiency: {prof_value})")
+                filled = True
+    
+    return filled
+
 def parse_character_data(form_data, text):
     """Parse character data uit form data en/of geëxtraheerde tekst"""
     data = {}
@@ -396,6 +493,163 @@ def parse_character_data(form_data, text):
             # Normaliseer newlines (vervang meerdere newlines met enkele)
             defenses_text = re.sub(r'\n{3,}', '\n\n', defenses_text)  # Max 2 newlines achter elkaar
             data['defenses'] = defenses_text
+        
+        # Senses - extraheer uit AdditionalSenses field (laatste veld van SENSES frame)
+        additional_senses_value = find_field_value(form_data, 'AdditionalSenses')
+        if additional_senses_value:
+            # Strip en normaliseer whitespace
+            additional_senses_text = str(additional_senses_value).strip()
+            # Normaliseer newlines (vervang meerdere newlines met enkele)
+            additional_senses_text = re.sub(r'\n{3,}', '\n\n', additional_senses_text)  # Max 2 newlines achter elkaar
+            data['additional_senses'] = additional_senses_text
+        
+        # ========================================================================
+        # SKILLS EXTRACTIE - Rij voor rij in volgorde
+        # ========================================================================
+        # Rij 1: Acrobatics
+        skill_name = 'Acrobatics'
+        skill_value, skill_prof_value = extract_skill_data(form_data, skill_name)
+        if skill_value:
+            data[skill_name.lower().replace(' ', '_')] = skill_value
+        if skill_prof_value:
+            data[f"{skill_name.lower().replace(' ', '_')}_prof"] = skill_prof_value
+        
+        # Rij 2: Animal Handling
+        skill_name = 'Animal Handling'
+        skill_value, skill_prof_value = extract_skill_data(form_data, skill_name)
+        if skill_value:
+            data[skill_name.lower().replace(' ', '_')] = skill_value
+        if skill_prof_value:
+            data[f"{skill_name.lower().replace(' ', '_')}_prof"] = skill_prof_value
+        
+        # Rij 3: Arcana
+        skill_name = 'Arcana'
+        skill_value, skill_prof_value = extract_skill_data(form_data, skill_name)
+        if skill_value:
+            data[skill_name.lower().replace(' ', '_')] = skill_value
+        if skill_prof_value:
+            data[f"{skill_name.lower().replace(' ', '_')}_prof"] = skill_prof_value
+        
+        # Rij 4: Athletics
+        skill_name = 'Athletics'
+        skill_value, skill_prof_value = extract_skill_data(form_data, skill_name)
+        if skill_value:
+            data[skill_name.lower().replace(' ', '_')] = skill_value
+        if skill_prof_value:
+            data[f"{skill_name.lower().replace(' ', '_')}_prof"] = skill_prof_value
+        
+        # Rij 5: Deception
+        skill_name = 'Deception'
+        skill_value, skill_prof_value = extract_skill_data(form_data, skill_name)
+        if skill_value:
+            data[skill_name.lower().replace(' ', '_')] = skill_value
+        if skill_prof_value:
+            data[f"{skill_name.lower().replace(' ', '_')}_prof"] = skill_prof_value
+        
+        # Rij 6: History
+        skill_name = 'History'
+        skill_value, skill_prof_value = extract_skill_data(form_data, skill_name)
+        if skill_value:
+            data[skill_name.lower().replace(' ', '_')] = skill_value
+        if skill_prof_value:
+            data[f"{skill_name.lower().replace(' ', '_')}_prof"] = skill_prof_value
+        
+        # Rij 7: Insight
+        skill_name = 'Insight'
+        skill_value, skill_prof_value = extract_skill_data(form_data, skill_name)
+        if skill_value:
+            data[skill_name.lower().replace(' ', '_')] = skill_value
+        if skill_prof_value:
+            data[f"{skill_name.lower().replace(' ', '_')}_prof"] = skill_prof_value
+        
+        # Rij 8: Intimidation
+        skill_name = 'Intimidation'
+        skill_value, skill_prof_value = extract_skill_data(form_data, skill_name)
+        if skill_value:
+            data[skill_name.lower().replace(' ', '_')] = skill_value
+        if skill_prof_value:
+            data[f"{skill_name.lower().replace(' ', '_')}_prof"] = skill_prof_value
+        
+        # Rij 9: Investigation
+        skill_name = 'Investigation'
+        skill_value, skill_prof_value = extract_skill_data(form_data, skill_name)
+        if skill_value:
+            data[skill_name.lower().replace(' ', '_')] = skill_value
+        if skill_prof_value:
+            data[f"{skill_name.lower().replace(' ', '_')}_prof"] = skill_prof_value
+        
+        # Rij 10: Medicine
+        skill_name = 'Medicine'
+        skill_value, skill_prof_value = extract_skill_data(form_data, skill_name)
+        if skill_value:
+            data[skill_name.lower().replace(' ', '_')] = skill_value
+        if skill_prof_value:
+            data[f"{skill_name.lower().replace(' ', '_')}_prof"] = skill_prof_value
+        
+        # Rij 11: Nature
+        skill_name = 'Nature'
+        skill_value, skill_prof_value = extract_skill_data(form_data, skill_name)
+        if skill_value:
+            data[skill_name.lower().replace(' ', '_')] = skill_value
+        if skill_prof_value:
+            data[f"{skill_name.lower().replace(' ', '_')}_prof"] = skill_prof_value
+        
+        # Rij 12: Perception
+        skill_name = 'Perception'
+        skill_value, skill_prof_value = extract_skill_data(form_data, skill_name)
+        if skill_value:
+            data[skill_name.lower().replace(' ', '_')] = skill_value
+        if skill_prof_value:
+            data[f"{skill_name.lower().replace(' ', '_')}_prof"] = skill_prof_value
+        
+        # Rij 13: Performance
+        skill_name = 'Performance'
+        skill_value, skill_prof_value = extract_skill_data(form_data, skill_name)
+        if skill_value:
+            data[skill_name.lower().replace(' ', '_')] = skill_value
+        if skill_prof_value:
+            data[f"{skill_name.lower().replace(' ', '_')}_prof"] = skill_prof_value
+        
+        # Rij 14: Persuasion
+        skill_name = 'Persuasion'
+        skill_value, skill_prof_value = extract_skill_data(form_data, skill_name)
+        if skill_value:
+            data[skill_name.lower().replace(' ', '_')] = skill_value
+        if skill_prof_value:
+            data[f"{skill_name.lower().replace(' ', '_')}_prof"] = skill_prof_value
+        
+        # Rij 15: Religion
+        skill_name = 'Religion'
+        skill_value, skill_prof_value = extract_skill_data(form_data, skill_name)
+        if skill_value:
+            data[skill_name.lower().replace(' ', '_')] = skill_value
+        if skill_prof_value:
+            data[f"{skill_name.lower().replace(' ', '_')}_prof"] = skill_prof_value
+        
+        # Rij 16: Sleight of Hand
+        skill_name = 'Sleight of Hand'
+        skill_value, skill_prof_value = extract_skill_data(form_data, skill_name)
+        if skill_value:
+            data[skill_name.lower().replace(' ', '_')] = skill_value
+        if skill_prof_value:
+            data[f"{skill_name.lower().replace(' ', '_')}_prof"] = skill_prof_value
+        
+        # Rij 17: Stealth
+        skill_name = 'Stealth'
+        skill_value, skill_prof_value = extract_skill_data(form_data, skill_name)
+        if skill_value:
+            data[skill_name.lower().replace(' ', '_')] = skill_value
+        if skill_prof_value:
+            data[f"{skill_name.lower().replace(' ', '_')}_prof"] = skill_prof_value
+        
+        # Rij 18: Survival
+        skill_name = 'Survival'
+        skill_value, skill_prof_value = extract_skill_data(form_data, skill_name)
+        if skill_value:
+            data[skill_name.lower().replace(' ', '_')] = skill_value
+        if skill_prof_value:
+            data[f"{skill_name.lower().replace(' ', '_')}_prof"] = skill_prof_value
+        # ========================================================================
     
     # Fallback naar tekst parsing als form data niet beschikbaar
     if not data.get('name'):
@@ -782,6 +1036,12 @@ def fill_pdf_form(template_path, output_path, character_data, defrol=False):
                         parts.append('')
                     parts.append(f"=== DEFENSES ===\n{character_data['defenses']}")
                 
+                # Voeg senses toe met lege regel en header
+                if character_data.get('additional_senses'):
+                    if parts:  # Als er al andere parts zijn, voeg lege regel toe
+                        parts.append('')
+                    parts.append(f"=== SENSES ===\n{character_data['additional_senses']}")
+                
                 # Combineer alle parts
                 if parts:
                     combined_text = '\n'.join(parts)
@@ -790,6 +1050,8 @@ def fill_pdf_form(template_path, output_path, character_data, defrol=False):
                         print(f"  Save Modifiers -> {save_modifiers_field}")
                     if character_data.get('defenses'):
                         print(f"  Defenses -> {save_modifiers_field}")
+                    if character_data.get('additional_senses'):
+                        print(f"  Additional Senses -> {save_modifiers_field}")
             
             # Voeg proficiencies toe aan filled_data (2e veld in "STUFF I CAN DO")
             if character_data.get('proficiencies'):
@@ -804,6 +1066,122 @@ def fill_pdf_form(template_path, output_path, character_data, defrol=False):
                 if actions_field in template_fields:
                     filled_data[actions_field] = character_data['actions']
                     print(f"  Actions -> {actions_field}")
+            
+            # ========================================================================
+            # SKILLS INVULLING - Rij voor rij in volgorde (moet overeenkomen met extractie)
+            # ========================================================================
+            # Rij 1: Acrobatics
+            skill_name = 'Acrobatics'
+            fill_skill_data(filled_data, template_fields, character_data, skill_name)
+            
+            # Rij 2: Animal Handling
+            skill_name = 'Animal Handling'
+            fill_skill_data(filled_data, template_fields, character_data, skill_name)
+            
+            # Rij 3: Arcana
+            skill_name = 'Arcana'
+            fill_skill_data(filled_data, template_fields, character_data, skill_name)
+            
+            # Rij 4: Athletics
+            skill_name = 'Athletics'
+            fill_skill_data(filled_data, template_fields, character_data, skill_name)
+            
+            # Rij 5: Deception
+            skill_name = 'Deception'
+            fill_skill_data(filled_data, template_fields, character_data, skill_name)
+            
+            # Rij 6: History
+            skill_name = 'History'
+            fill_skill_data(filled_data, template_fields, character_data, skill_name)
+            
+            # Rij 7: Insight
+            skill_name = 'Insight'
+            fill_skill_data(filled_data, template_fields, character_data, skill_name)
+            
+            # Rij 8: Intimidation
+            skill_name = 'Intimidation'
+            fill_skill_data(filled_data, template_fields, character_data, skill_name)
+            
+            # Rij 9: Investigation
+            skill_name = 'Investigation'
+            fill_skill_data(filled_data, template_fields, character_data, skill_name)
+            
+            # Rij 10: Medicine
+            skill_name = 'Medicine'
+            fill_skill_data(filled_data, template_fields, character_data, skill_name)
+            
+            # Rij 11: Nature
+            skill_name = 'Nature'
+            fill_skill_data(filled_data, template_fields, character_data, skill_name)
+            
+            # Rij 12: Perception
+            skill_name = 'Perception'
+            fill_skill_data(filled_data, template_fields, character_data, skill_name)
+            
+            # Rij 13: Performance
+            # Correctie: Performance output veld krijgt Persuasion input waarde (velden zijn verschoven)
+            skill_name = 'Performance'
+            skill_key = 'persuasion'
+            skill_prof_key = 'persuasion_prof'
+            skill_score_field = f'{skill_name} Score'
+            skill_tick_field = f'{skill_name} Tick'
+            if character_data.get(skill_key) and skill_score_field in template_fields:
+                filled_data[skill_score_field] = character_data[skill_key]
+            if character_data.get(skill_prof_key):
+                prof_value = str(character_data[skill_prof_key]).strip()
+                if prof_value and skill_tick_field in template_fields:
+                    filled_data[skill_tick_field] = True
+            
+            # Rij 14: Persuasion
+            # Correctie: Persuasion output veld krijgt Sleight of Hand input waarde (velden zijn verschoven)
+            skill_name = 'Persuasion'
+            skill_key = 'sleight_of_hand'
+            skill_prof_key = 'sleight_of_hand_prof'
+            skill_score_field = f'{skill_name} Score'
+            skill_tick_field = f'{skill_name} Tick'
+            if character_data.get(skill_key) and skill_score_field in template_fields:
+                filled_data[skill_score_field] = character_data[skill_key]
+            if character_data.get(skill_prof_key):
+                prof_value = str(character_data[skill_prof_key]).strip()
+                if prof_value and skill_tick_field in template_fields:
+                    filled_data[skill_tick_field] = True
+            
+            # Rij 15: Religion
+            # Correctie: Religion output veld krijgt Performance input waarde (velden zijn verschoven)
+            skill_name = 'Religion'
+            skill_key = 'performance'
+            skill_prof_key = 'performance_prof'
+            skill_score_field = f'{skill_name} Score'
+            skill_tick_field = f'{skill_name} Tick'
+            if character_data.get(skill_key) and skill_score_field in template_fields:
+                filled_data[skill_score_field] = character_data[skill_key]
+            if character_data.get(skill_prof_key):
+                prof_value = str(character_data[skill_prof_key]).strip()
+                if prof_value and skill_tick_field in template_fields:
+                    filled_data[skill_tick_field] = True
+            
+            # Rij 16: Sleight of Hand
+            # Correctie: Sleight of Hand output veld krijgt Religion input waarde (velden zijn verschoven)
+            skill_name = 'Sleight of Hand'
+            skill_key = 'religion'
+            skill_prof_key = 'religion_prof'
+            skill_score_field = f'{skill_name} Score'
+            skill_tick_field = f'{skill_name} Tick'
+            if character_data.get(skill_key) and skill_score_field in template_fields:
+                filled_data[skill_score_field] = character_data[skill_key]
+            if character_data.get(skill_prof_key):
+                prof_value = str(character_data[skill_prof_key]).strip()
+                if prof_value and skill_tick_field in template_fields:
+                    filled_data[skill_tick_field] = True
+            
+            # Rij 17: Stealth
+            skill_name = 'Stealth'
+            fill_skill_data(filled_data, template_fields, character_data, skill_name)
+            
+            # Rij 18: Survival
+            skill_name = 'Survival'
+            fill_skill_data(filled_data, template_fields, character_data, skill_name)
+            # ========================================================================
             
             # Vul template in met gevonden fields - gebruik fill() methode
             if filled_data:
