@@ -80,6 +80,29 @@ def extract_data_from_pdf(pdf_path):
     
     return form_data, text
 
+def find_field_value(form_data, field_pattern):
+    """
+    Zoek een field waarde in form_data door field namen te normaliseren (strip whitespace).
+    Dit maakt de code robuuster tegen variaties in trailing/leading spaces.
+    
+    Args:
+        form_data: Dictionary met form field namen en waarden
+        field_pattern: De field naam om te zoeken (bijv. "Wpn3 AtkBonus")
+    
+    Returns:
+        De waarde van het gevonden field, of None als niet gevonden
+    """
+    # Normaliseer het patroon (strip whitespace)
+    normalized_pattern = field_pattern.strip()
+    
+    # Doorloop alle fields en vergelijk genormaliseerde namen
+    for field_name, field_value in form_data.items():
+        normalized_field = field_name.strip()
+        if normalized_field == normalized_pattern:
+            return field_value
+    
+    return None
+
 def parse_character_data(form_data, text):
     """Parse character data uit form data en/of geëxtraheerde tekst"""
     data = {}
@@ -298,6 +321,37 @@ def parse_character_data(form_data, text):
                     data['hit_dice_total'] = hit_dice_count
                     data['hit_die'] = hit_die_type
                 break
+        
+        # Weapon Attacks - extraheer eerste 3 weapons
+        weapons = []
+        for i in range(1, 7):  # Check Wpn 1-6
+            name_field_pattern = 'Wpn Name' if i == 1 else f'Wpn Name {i}'
+            
+            # Check of weapon bestaat (heeft een naam) - gebruik robuuste field lookup
+            weapon_name_value = find_field_value(form_data, name_field_pattern)
+            weapon_name = str(weapon_name_value).strip() if weapon_name_value else None
+            
+            if weapon_name:
+                # Haal HIT/ATK bonus op - gebruik robuuste field lookup
+                atk_bonus_value = find_field_value(form_data, f'Wpn{i} AtkBonus')
+                atk_bonus = str(atk_bonus_value).strip() if atk_bonus_value else ''
+                
+                # Haal DAMAGE/TYPE op - gebruik robuuste field lookup
+                damage_value = find_field_value(form_data, f'Wpn{i} Damage')
+                damage = str(damage_value).strip() if damage_value else ''
+                
+                weapons.append({
+                    'name': weapon_name,
+                    'atk_bonus': atk_bonus,
+                    'damage': damage
+                })
+                
+                # Stop bij 3 weapons
+                if len(weapons) >= 3:
+                    break
+        
+        if weapons:
+            data['weapons'] = weapons
     
     # Fallback naar tekst parsing als form data niet beschikbaar
     if not data.get('name'):
@@ -552,6 +606,7 @@ def fill_pdf_form(template_path, output_path, character_data, defrol=False):
                 'movement': 'Front_Speed',
                 'hit_dice_total': 'Front_Total Hit Dice',
                 'hit_die': 'Front_Hit Die',
+                # Weapons worden later apart behandeld
                 # Ability scores - zoek naar "Str Bonus", "Dex Bonus", etc.
                 'strength': None,  # Wordt later gemapped
                 'dexterity': None,
@@ -649,6 +704,24 @@ def fill_pdf_form(template_path, output_path, character_data, defrol=False):
                         filled_data[best_match] = value
                         used_fields.add(best_match)
                         print(f"  Mapping: {key} -> {best_match} = {value}")
+            
+            # Voeg weapons toe aan filled_data
+            if character_data.get('weapons'):
+                weapons = character_data['weapons']
+                for i, weapon in enumerate(weapons[:3], start=1):  # Maximaal 3 weapons
+                    name_field = f'Front_Weapon Name {i}'
+                    atk_field = f'Front_Weapon Atk Bonus {i}'
+                    damage_field = f'Front_Weapon Damage {i}'
+                    
+                    if name_field in template_fields:
+                        filled_data[name_field] = weapon.get('name', '')
+                        print(f"  Weapon {i}: {weapon.get('name')} -> {name_field} = {weapon.get('name')}")
+                    if atk_field in template_fields:
+                        filled_data[atk_field] = weapon.get('atk_bonus', '')
+                        print(f"    ATK Bonus: {weapon.get('atk_bonus')} -> {atk_field}")
+                    if damage_field in template_fields:
+                        filled_data[damage_field] = weapon.get('damage', '')
+                        print(f"    Damage: {weapon.get('damage')} -> {damage_field}")
             
             # Vul template in met gevonden fields - gebruik fill() methode
             if filled_data:
