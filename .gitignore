@@ -1,0 +1,52 @@
+# Negeer alle PDF bestanden
+*.pdf
+
+# Maar track de template wel
+!template/Beginner_Friendly_Character_Sheet_A4_BW_Form_Fillable.pdf
+
+# Negeer input en output mappen (bevatten user PDF's)
+input/
+output/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Virtual environments
+venv/
+env/
+ENV/
+.venv
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Test bestanden
+test_*.pdf
+
