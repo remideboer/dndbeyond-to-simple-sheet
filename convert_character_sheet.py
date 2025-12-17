@@ -378,6 +378,24 @@ def parse_character_data(form_data, text):
             # Normaliseer newlines (vervang meerdere newlines met enkele)
             actions_text = re.sub(r'\n{3,}', '\n\n', actions_text)  # Max 2 newlines achter elkaar
             data['actions'] = actions_text
+        
+        # Save Modifiers - extraheer uit SaveModifiers field (onderste veld na saving throw modifiers)
+        save_modifiers_value = find_field_value(form_data, 'SaveModifiers')
+        if save_modifiers_value:
+            # Strip en normaliseer whitespace
+            save_modifiers_text = str(save_modifiers_value).strip()
+            # Normaliseer newlines (vervang meerdere newlines met enkele)
+            save_modifiers_text = re.sub(r'\n{3,}', '\n\n', save_modifiers_text)  # Max 2 newlines achter elkaar
+            data['save_modifiers'] = save_modifiers_text
+        
+        # Defenses - extraheer uit Defenses field
+        defenses_value = find_field_value(form_data, 'Defenses')
+        if defenses_value:
+            # Strip en normaliseer whitespace
+            defenses_text = str(defenses_value).strip()
+            # Normaliseer newlines (vervang meerdere newlines met enkele)
+            defenses_text = re.sub(r'\n{3,}', '\n\n', defenses_text)  # Max 2 newlines achter elkaar
+            data['defenses'] = defenses_text
     
     # Fallback naar tekst parsing als form data niet beschikbaar
     if not data.get('name'):
@@ -748,6 +766,30 @@ def fill_pdf_form(template_path, output_path, character_data, defrol=False):
                     if damage_field in template_fields:
                         filled_data[damage_field] = weapon.get('damage', '')
                         print(f"    Damage: {weapon.get('damage')} -> {damage_field}")
+            
+            # Voeg save modifiers en defenses toe aan filled_data (1e veld in "STUFF I CAN DO")
+            save_modifiers_field = 'Stuff I Can Do 01'
+            if save_modifiers_field in template_fields:
+                parts = []
+                
+                # Voeg save modifiers toe met header
+                if character_data.get('save_modifiers'):
+                    parts.append(f"=== SAVING THROWS ===\n{character_data['save_modifiers']}")
+                
+                # Voeg defenses toe met lege regel en header
+                if character_data.get('defenses'):
+                    if parts:  # Als er al save modifiers zijn, voeg lege regel toe
+                        parts.append('')
+                    parts.append(f"=== DEFENSES ===\n{character_data['defenses']}")
+                
+                # Combineer alle parts
+                if parts:
+                    combined_text = '\n'.join(parts)
+                    filled_data[save_modifiers_field] = combined_text
+                    if character_data.get('save_modifiers'):
+                        print(f"  Save Modifiers -> {save_modifiers_field}")
+                    if character_data.get('defenses'):
+                        print(f"  Defenses -> {save_modifiers_field}")
             
             # Voeg proficiencies toe aan filled_data (2e veld in "STUFF I CAN DO")
             if character_data.get('proficiencies'):
