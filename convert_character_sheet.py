@@ -7,6 +7,7 @@ Converteert standaard D&D character sheets naar beginner-friendly formaat
 import sys
 import os
 import re
+import argparse
 from pathlib import Path
 
 try:
@@ -285,7 +286,7 @@ def get_form_fields(template_path):
         print(f"Waarschuwing: Kon form fields niet lezen: {e}")
         return {}
 
-def fill_pdf_form(template_path, output_path, character_data):
+def fill_pdf_form(template_path, output_path, character_data, defrol=False):
     """Vul PDF formulier in met character data"""
     
     # Map character data naar mogelijke field namen
@@ -351,9 +352,23 @@ def fill_pdf_form(template_path, output_path, character_data):
                 if value and value.strip() and key in exact_mappings:
                     field_name = exact_mappings[key]
                     if field_name in template_fields:
+                        # Als defrol mode: converteer AC naar AC-10 als modifier
+                        if key == 'ac' and defrol:
+                            try:
+                                ac_value = int(value)
+                                ac_modifier = ac_value - 10
+                                # Format als modifier (+ of -)
+                                if ac_modifier >= 0:
+                                    value = f"+{ac_modifier}"
+                                else:
+                                    value = str(ac_modifier)
+                                print(f"  Mapping: {key} -> {field_name} = {value} (AC {ac_value} -> AC-10 = {ac_modifier})")
+                            except (ValueError, TypeError):
+                                print(f"  Mapping: {key} -> {field_name} = {value} (kon AC niet converteren)")
+                        else:
+                            print(f"  Mapping: {key} -> {field_name} = {value}")
                         filled_data[field_name] = value
                         used_fields.add(field_name)
-                        print(f"  Mapping: {key} -> {field_name} = {value}")
                         continue
             
             # Ability scores invullen (Bonus en Save)
@@ -474,7 +489,7 @@ def fill_pdf_form(template_path, output_path, character_data):
     
     raise RuntimeError("Geen werkende PDF library gevonden. Installeer pdfrw of PyPDFForm.")
 
-def convert_character_sheet(input_path, template_path, output_dir):
+def convert_character_sheet(input_path, template_path, output_dir, defrol=False):
     """Hoofdfunctie voor conversie"""
     print(f"Laden van input PDF: {input_path}")
     
@@ -506,11 +521,17 @@ def convert_character_sheet(input_path, template_path, output_dir):
     if not character_name or character_name.strip() == '':
         character_name = 'Character'
     
+    # Voeg -def suffix toe als defrol mode actief is
+    if defrol:
+        character_name = f"{character_name}-def"
+    
     output_path = Path(output_dir) / f"{character_name}.pdf"
     
     # Vul template in
     print(f"\nTemplate invullen...")
-    success = fill_pdf_form(template_path, output_path, character_data)
+    if defrol:
+        print("  Defrol mode: AC wordt geconverteerd naar AC-10 modifier")
+    success = fill_pdf_form(template_path, output_path, character_data, defrol=defrol)
     
     if success:
         print(f"\nSuccesvol geconverteerd!")
@@ -522,17 +543,14 @@ def convert_character_sheet(input_path, template_path, output_dir):
 
 def main():
     """Main functie"""
-    if len(sys.argv) < 2:
-        print("Gebruik: python convert_character_sheet.py <input_pdf>")
-        print("  of: python convert_character_sheet.py")
-        print("     (gebruikt input/Mirrik.pdf als standaard)")
-        sys.exit(1)
+    parser = argparse.ArgumentParser(description='Converteer D&D 5e character sheet naar beginner-friendly formaat')
+    parser.add_argument('input_file', help='Input PDF bestand')
+    parser.add_argument('--defrol', action='store_true', 
+                       help='Converteer AC naar AC-10 modifier en voeg -def suffix toe aan output bestandsnaam')
     
-    # Bepaal input bestand
-    if len(sys.argv) >= 2:
-        input_file = sys.argv[1]
-    else:
-        input_file = "input/Mirrik.pdf"
+    args = parser.parse_args()
+    input_file = args.input_file
+    defrol = args.defrol
     
     # Controleer of bestand bestaat
     if not os.path.exists(input_file):
@@ -552,7 +570,7 @@ def main():
         sys.exit(1)
     
     # Voer conversie uit
-    success = convert_character_sheet(input_file, template_path, output_dir)
+    success = convert_character_sheet(input_file, template_path, output_dir, defrol=defrol)
     
     sys.exit(0 if success else 1)
 
