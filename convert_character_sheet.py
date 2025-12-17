@@ -352,6 +352,15 @@ def parse_character_data(form_data, text):
         
         if weapons:
             data['weapons'] = weapons
+        
+        # Proficiencies & Training - extraheer uit ProficienciesLang field
+        proficiencies_value = find_field_value(form_data, 'ProficienciesLang')
+        if proficiencies_value:
+            # Strip en normaliseer whitespace (vervang meerdere newlines met enkele)
+            proficiencies_text = str(proficiencies_value).strip()
+            # Normaliseer newlines (zorg dat het consistent is)
+            proficiencies_text = re.sub(r'\n{3,}', '\n\n', proficiencies_text)  # Max 2 newlines achter elkaar
+            data['proficiencies'] = proficiencies_text
     
     # Fallback naar tekst parsing als form data niet beschikbaar
     if not data.get('name'):
@@ -722,6 +731,13 @@ def fill_pdf_form(template_path, output_path, character_data, defrol=False):
                     if damage_field in template_fields:
                         filled_data[damage_field] = weapon.get('damage', '')
                         print(f"    Damage: {weapon.get('damage')} -> {damage_field}")
+            
+            # Voeg proficiencies toe aan filled_data (2e veld in "STUFF I CAN DO")
+            if character_data.get('proficiencies'):
+                proficiencies_field = 'Stuff I Can Do 02'
+                if proficiencies_field in template_fields:
+                    filled_data[proficiencies_field] = character_data['proficiencies']
+                    print(f"  Proficiencies -> {proficiencies_field}")
             
             # Vul template in met gevonden fields - gebruik fill() methode
             if filled_data:
