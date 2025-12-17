@@ -186,6 +186,17 @@ def parse_character_data(form_data, text):
                     data['hp'] = str(int(value))
                 except (ValueError, TypeError):
                     pass
+        
+        # Passive Perception
+        # Zoek naar "Passive1" (meestal Passive Perception) of andere passive perception fields
+        passive_fields = ['Passive1', 'Passive Perception', 'PassivePerception', 'PP']
+        for field_name in passive_fields:
+            if field_name in form_data and form_data[field_name]:
+                try:
+                    data['passive_perception'] = str(int(form_data[field_name]))
+                    break
+                except (ValueError, TypeError):
+                    pass
     
     # Fallback naar tekst parsing als form data niet beschikbaar
     if not data.get('name'):
@@ -257,6 +268,16 @@ def parse_character_data(form_data, text):
     if ac_match:
         data['ac'] = ac_match.group(1)
     
+    # Passive Perception uit tekst
+    passive_match = re.search(r'Passive\s+Perception[:\s]+(\d+)', text, re.IGNORECASE)
+    if passive_match:
+        data['passive_perception'] = passive_match.group(1)
+    # Ook proberen met "PP" of "Passive"
+    if 'passive_perception' not in data:
+        pp_match = re.search(r'PP[:\s]+(\d+)', text, re.IGNORECASE)
+        if pp_match:
+            data['passive_perception'] = pp_match.group(1)
+    
     # HP
     hp_match = re.search(r'HP[:\s]+(\d+)', text, re.IGNORECASE)
     if hp_match:
@@ -299,6 +320,7 @@ def fill_pdf_form(template_path, output_path, character_data, defrol=False):
         'ac': str(character_data.get('ac', '')),
         'hp': str(character_data.get('hp', '')),
         'max hp': str(character_data.get('max_hp', '')),
+        'passive_perception': str(character_data.get('passive_perception', '')),
         'strength': str(character_data.get('strength', '')),
         'dexterity': str(character_data.get('dexterity', '')),
         'constitution': str(character_data.get('constitution', '')),
@@ -328,6 +350,7 @@ def fill_pdf_form(template_path, output_path, character_data, defrol=False):
                 'ac': 'Front_AC',
                 'hp': 'Front_Max HP',
                 'max hp': 'Front_Max HP',
+                'passive_perception': 'Passive Perception',
                 # Ability scores - zoek naar "Str Bonus", "Dex Bonus", etc.
                 'strength': None,  # Wordt later gemapped
                 'dexterity': None,
