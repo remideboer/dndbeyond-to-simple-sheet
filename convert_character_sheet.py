@@ -1,0 +1,561 @@
+#!/usr/bin/env python3
+"""
+D&D 5e Character Sheet Converter
+Converteert standaard D&D character sheets naar beginner-friendly formaat
+"""
+
+import sys
+import os
+import re
+from pathlib import Path
+
+try:
+    import pdfplumber
+except ImportError:
+    pdfplumber = None
+
+try:
+    from PyPDF2 import PdfReader, PdfWriter
+except ImportError:
+    PdfReader = None
+    PdfWriter = None
+
+try:
+    import pdfrw
+except ImportError:
+    pdfrw = None
+
+try:
+    from PyPDFForm import PdfWrapper
+    PYPDFFORM_AVAILABLE = True
+except ImportError:
+    PYPDFFORM_AVAILABLE = False
+    PdfWrapper = None
+
+def extract_data_from_pdf(pdf_path):
+    """Extraheer data uit PDF bestand - probeer eerst form data, anders tekst"""
+    form_data = {}
+    text = ""
+    
+    # Probeer eerst form data te extraheren (als het een form-based PDF is)
+    if PYPDFFORM_AVAILABLE:
+        try:
+            pdf_wrapper = PdfWrapper(pdf_path)
+            form_data = pdf_wrapper.data
+            if form_data:
+                print(f"Form data gevonden: {len(form_data)} velden")
+                # Converteer form data naar tekst voor parsing van andere velden
+                for key, value in form_data.items():
+                    if value:
+                        text += f"{key}: {value}\n"
+        except Exception as e:
+            print(f"Geen form data gevonden: {e}")
+    
+    # Als geen form data, probeer tekst extractie
+    if not form_data:
+        if pdfplumber:
+            try:
+                with pdfplumber.open(pdf_path) as pdf:
+                    for page in pdf.pages:
+                        page_text = page.extract_text()
+                        if page_text:
+                            text += page_text + "\n"
+            except Exception as e:
+                print(f"Waarschuwing bij pdfplumber: {e}")
+        
+        # Fallback naar PyPDF2
+        if not text and PdfReader:
+            try:
+                reader = PdfReader(pdf_path)
+                for page in reader.pages:
+                    page_text = page.extract_text()
+                    if page_text:
+                        text += page_text + "\n"
+            except Exception as e:
+                print(f"Waarschuwing bij PyPDF2: {e}")
+    
+    if not text.strip() and not form_data:
+        raise ValueError("Kon geen data extraheren uit PDF.")
+    
+    return form_data, text
+
+def parse_character_data(form_data, text):
+    """Parse character data uit form data en/of geëxtraheerde tekst"""
+    data = {}
+    
+    # Eerst proberen form data te gebruiken (betrouwbaarder)
+    if form_data:
+        # Character naam
+        name_fields = ['CharacterName', 'CHARACTER NAME', 'Character Name', 'Name']
+        for field in name_fields:
+            if field in form_data and form_data[field]:
+                data['name'] = str(form_data[field]).strip()
+                break
+        
+        # Class - zoek eerst naar "CLASS  LEVEL" of "spellCastingClass"
+        # Prioriteit: spellCastingClass > CLASS  LEVEL
+        class_found = False
+        
+        # Eerst spellCastingClass proberen
+        for field, value in form_data.items():
+            if 'spellcastingclass' in field.lower():
+                class_val = str(value).strip()
+                if class_val and len(class_val) <= 30:
+                    data['class'] = class_val
+                    class_found = True
+                    break
+        
+        # Anders CLASS  LEVEL proberen
+        if not class_found:
+            for field, value in form_data.items():
+                field_lower = field.lower()
+                if 'class' in field_lower and 'level' in field_lower:
+                    class_val = str(value).strip()
+                    # Als "Class Level" format (bijv. "Cleric 4"), haal alleen class eruit
+                    class_match = re.match(r'^([A-Za-z\s]+)\s*\d+', class_val)
+                    if class_match:
+                        class_val = class_match.group(1).strip()
+                    elif '&' in class_val:
+                        class_val = class_val.split('&')[0].strip()
+                    if class_val and len(class_val) <= 30 and class_val.lower() != 'level':
+                        data['class'] = class_val
+                        break
+        
+        # Race
+        race_fields = ['Race', 'RACE', 'Species']
+        for field in race_fields:
+            if field in form_data and form_data[field]:
+                race_val = str(form_data[field]).strip()
+                if race_val and len(race_val) <= 30:
+                    data['race'] = race_val
+                    break
+        
+        # Level - zoek in "CLASS  LEVEL" fields
+        for field, value in form_data.items():
+            field_lower = field.lower()
+            if 'class' in field_lower and 'level' in field_lower:
+                level_val = str(value).strip()
+                # Zoek getal (bijv. "Cleric 4" -> "4")
+                level_match = re.search(r'\b(\d+)\b', level_val)
+                if level_match:
+                    level_num = level_match.group(1)
+                    # Zorg dat het niet 0 is (soms staat er "Class 0" voor lege velden)
+                    if level_num != '0':
+                        data['level'] = level_num
+                        break
+        
+        # Ability scores uit form data
+        ability_mapping = {
+            'strength': ['STR', 'Strength', 'STRENGTH'],
+            'dexterity': ['DEX', 'Dexterity', 'DEXTERITY'],
+            'constitution': ['CON', 'Constitution', 'CONSTITUTION'],
+            'intelligence': ['INT', 'Intelligence', 'INTELLIGENCE'],
+            'wisdom': ['WIS', 'Wisdom', 'WISDOM'],
+            'charisma': ['CHA', 'Charisma', 'CHARISMA'],
+        }
+        
+        for key, field_names in ability_mapping.items():
+            for field_name in field_names:
+                # Zoek naar field namen die deze ability bevatten
+                for form_field, value in form_data.items():
+                    if field_name.lower() in form_field.lower() and 'score' in form_field.lower():
+                        try:
+                            score = int(value)
+                            data[key] = score
+                            data[f'{key}_mod'] = (score - 10) // 2
+                            break
+                        except (ValueError, TypeError):
+                            pass
+        
+        # AC en HP
+        for field, value in form_data.items():
+            field_lower = field.lower()
+            if 'ac' in field_lower or 'armor class' in field_lower:
+                try:
+                    data['ac'] = str(int(value))
+                except (ValueError, TypeError):
+                    pass
+            if 'hp' in field_lower and 'max' in field_lower:
+                try:
+                    data['max_hp'] = str(int(value))
+                except (ValueError, TypeError):
+                    pass
+            elif 'hp' in field_lower and 'current' not in field_lower:
+                try:
+                    data['hp'] = str(int(value))
+                except (ValueError, TypeError):
+                    pass
+    
+    # Fallback naar tekst parsing als form data niet beschikbaar
+    if not data.get('name'):
+        name_patterns = [
+            r'Character Name[:\s]+([A-Za-z\s\']{1,30})',
+            r'Name[:\s]+([A-Za-z\s\']{1,30})',
+            r'CHARACTER NAME[:\s]+([A-Za-z\s\']{1,30})',
+        ]
+        for pattern in name_patterns:
+            match = re.search(pattern, text, re.IGNORECASE | re.MULTILINE)
+            if match and match.group(1):
+                name = match.group(1).strip()
+                if len(name) <= 30 and not re.search(r'[A-Z]{5,}', name):
+                    data['name'] = name
+                    break
+    
+    if 'name' not in data:
+        data['name'] = 'Character'
+    
+    # Ability scores
+    abilities = {
+        'strength': ['Strength', 'STR'],
+        'dexterity': ['Dexterity', 'DEX'],
+        'constitution': ['Constitution', 'CON'],
+        'intelligence': ['Intelligence', 'INT'],
+        'wisdom': ['Wisdom', 'WIS'],
+        'charisma': ['Charisma', 'CHA'],
+    }
+    
+    for key, patterns in abilities.items():
+        for pattern_name in patterns:
+            pattern = rf'{pattern_name}[:\s]+(\d+)'
+            match = re.search(pattern, text, re.IGNORECASE)
+            if match:
+                score = int(match.group(1))
+                data[key] = score
+                # Bereken modifier
+                data[f'{key}_mod'] = (score - 10) // 2
+                break
+    
+    # Level - alleen als nog niet gevonden in form data
+    if 'level' not in data:
+        level_match = re.search(r'Level[:\s]+(\d+)', text, re.IGNORECASE)
+        if level_match:
+            level_val = level_match.group(1)
+            if level_val != '0':  # Skip 0 values
+                data['level'] = level_val
+    
+    # Class - alleen als nog niet gevonden in form data
+    if 'class' not in data:
+        class_match = re.search(r'Class[:\s]+([A-Za-z\s]{1,30})', text, re.IGNORECASE)
+        if class_match:
+            class_name = class_match.group(1).strip()
+            # Stop bij nieuwe regel of andere velden
+            class_name = re.split(r'[\n\r]', class_name)[0].strip()
+            if len(class_name) <= 30 and class_name.lower() != 'level':
+                data['class'] = class_name
+    
+    # Race - beperk lengte
+    race_match = re.search(r'Race[:\s]+([A-Za-z\s]{1,30})', text, re.IGNORECASE)
+    if race_match:
+        race_name = race_match.group(1).strip()
+        race_name = re.split(r'[\n\r]', race_name)[0].strip()
+        if len(race_name) <= 30:
+            data['race'] = race_name
+    
+    # AC (Armor Class)
+    ac_match = re.search(r'AC[:\s]+(\d+)', text, re.IGNORECASE)
+    if ac_match:
+        data['ac'] = ac_match.group(1)
+    
+    # HP
+    hp_match = re.search(r'HP[:\s]+(\d+)', text, re.IGNORECASE)
+    if hp_match:
+        data['hp'] = hp_match.group(1)
+    
+    # Max HP
+    max_hp_match = re.search(r'Max HP[:\s]+(\d+)', text, re.IGNORECASE)
+    if max_hp_match:
+        data['max_hp'] = max_hp_match.group(1)
+    
+    return data
+
+def get_form_fields(template_path):
+    """Haal form field namen op uit template"""
+    try:
+        template = pdfrw.PdfReader(template_path)
+        fields = {}
+        
+        if '/AcroForm' in template.Root and '/Fields' in template.Root.AcroForm:
+            for field in template.Root.AcroForm.Fields:
+                field_name = field.get('/T')
+                if field_name:
+                    fields[field_name] = field
+        
+        return fields
+    except Exception as e:
+        print(f"Waarschuwing: Kon form fields niet lezen: {e}")
+        return {}
+
+def fill_pdf_form(template_path, output_path, character_data):
+    """Vul PDF formulier in met character data"""
+    
+    # Map character data naar mogelijke field namen
+    field_mapping = {
+        'name': str(character_data.get('name', '')),
+        'character name': str(character_data.get('name', '')),
+        'level': str(character_data.get('level', '')),
+        'class': str(character_data.get('class', '')),
+        'race': str(character_data.get('race', '')),
+        'ac': str(character_data.get('ac', '')),
+        'hp': str(character_data.get('hp', '')),
+        'max hp': str(character_data.get('max_hp', '')),
+        'strength': str(character_data.get('strength', '')),
+        'dexterity': str(character_data.get('dexterity', '')),
+        'constitution': str(character_data.get('constitution', '')),
+        'intelligence': str(character_data.get('intelligence', '')),
+        'wisdom': str(character_data.get('wisdom', '')),
+        'charisma': str(character_data.get('charisma', '')),
+    }
+    
+    # Probeer eerst PyPDFForm (beste optie)
+    if PYPDFFORM_AVAILABLE:
+        try:
+            template = PdfWrapper(template_path, need_appearances=True)
+            template_fields = template.data  # Dictionary met alle field namen
+            
+            # Map character data naar template field namen
+            # Eerst exacte matches, dan partial matches
+            filled_data = {}
+            used_fields = set()  # Voorkom dubbele mapping
+            
+            # Exacte field mappings
+            exact_mappings = {
+                'name': 'Character Name',
+                'character name': 'Character Name',
+                'level': 'Level',
+                'class': 'Class',
+                'race': 'Race',
+                'ac': 'Front_AC',
+                'hp': 'Front_Max HP',
+                'max hp': 'Front_Max HP',
+                # Ability scores - zoek naar "Str Bonus", "Dex Bonus", etc.
+                'strength': None,  # Wordt later gemapped
+                'dexterity': None,
+                'constitution': None,
+                'intelligence': None,
+                'wisdom': None,
+                'charisma': None,
+            }
+            
+            # Ability score mappings
+            ability_mappings = {
+                'strength': 'Str',
+                'dexterity': 'Dex',
+                'constitution': 'Con',
+                'intelligence': 'Int',
+                'wisdom': 'Wis',
+                'charisma': 'Cha',
+            }
+            
+            # Probeer eerst exacte mappings
+            for key, value in field_mapping.items():
+                if value and value.strip() and key in exact_mappings:
+                    field_name = exact_mappings[key]
+                    if field_name in template_fields:
+                        filled_data[field_name] = value
+                        used_fields.add(field_name)
+                        print(f"  Mapping: {key} -> {field_name} = {value}")
+                        continue
+            
+            # Ability scores invullen (Bonus en Save)
+            for key, value in field_mapping.items():
+                if key in ability_mappings and value and value.strip():
+                    abbr = ability_mappings[key]
+                    # Zoek naar "Str Bonus", "Str Save", etc.
+                    bonus_field = f"{abbr} Bonus"
+                    save_field = f"{abbr} Save"
+                    
+                    # Bereken modifier
+                    try:
+                        score = int(value)
+                        modifier = (score - 10) // 2
+                        mod_str = f"+{modifier}" if modifier >= 0 else str(modifier)
+                    except (ValueError, TypeError):
+                        mod_str = value
+                    
+                    if bonus_field in template_fields:
+                        filled_data[bonus_field] = mod_str
+                        used_fields.add(bonus_field)
+                        print(f"  Mapping: {key} modifier -> {bonus_field} = {mod_str}")
+                    
+                    if save_field in template_fields:
+                        filled_data[save_field] = mod_str
+                        used_fields.add(save_field)
+                        print(f"  Mapping: {key} save -> {save_field} = {mod_str}")
+            
+            # Dan partial matches voor overige velden
+            for key, value in field_mapping.items():
+                if value and value.strip() and key not in exact_mappings and key not in ability_mappings:
+                    key_lower = key.lower()
+                    best_match = None
+                    best_score = 0
+                    
+                    for field_name in template_fields.keys():
+                        if field_name in used_fields:
+                            continue
+                            
+                        field_lower = field_name.lower()
+                        # Bereken match score
+                        if key_lower == field_lower:
+                            best_match = field_name
+                            best_score = 100
+                            break
+                        elif key_lower in field_lower:
+                            # Prefereer kortere matches
+                            score = len(key_lower) / len(field_lower) * 50
+                            if score > best_score:
+                                best_match = field_name
+                                best_score = score
+                    
+                    if best_match and best_score > 20:
+                        filled_data[best_match] = value
+                        used_fields.add(best_match)
+                        print(f"  Mapping: {key} -> {best_match} = {value}")
+            
+            # Vul template in met gevonden fields - gebruik fill() methode
+            if filled_data:
+                filled_pdf = template.fill(filled_data)
+                filled_pdf.write(str(output_path))
+                print(f"  {len(filled_data)} velden ingevuld")
+                return True
+            else:
+                print("  Geen matching form fields gevonden in template")
+                print(f"  Beschikbare fields: {list(template_fields.keys())[:10]}...")
+        except Exception as e:
+            print(f"Waarschuwing bij PyPDFForm: {e}")
+            import traceback
+            traceback.print_exc()
+    
+    # Fallback naar pdfrw
+    if pdfrw:
+        try:
+            template = pdfrw.PdfReader(template_path)
+            
+            # Vul form fields in
+            if '/AcroForm' in template.Root and '/Fields' in template.Root.AcroForm:
+                for field in template.Root.AcroForm.Fields:
+                    field_name = field.get('/T')
+                    if field_name:
+                        field_name_lower = str(field_name).lower()
+                        
+                        # Zoek matching data
+                        for key, value in field_mapping.items():
+                            if key in field_name_lower and value:
+                                field.update(pdfrw.PdfDict(V=value, Ff=1))
+                                break
+            
+            # Sla op
+            pdfrw.PdfWriter().write(output_path, template)
+            return True
+        except Exception as e:
+            print(f"Waarschuwing bij pdfrw: {e}")
+    
+    # Laatste fallback: PyPDF2 (beperkte form support)
+    if PdfReader and PdfWriter:
+        try:
+            reader = PdfReader(template_path)
+            writer = PdfWriter()
+            
+            # Kopieer alle pages
+            for page in reader.pages:
+                writer.add_page(page)
+            
+            # Probeer form fields in te vullen
+            try:
+                writer.update_page_form_field_values(writer.pages[0], field_mapping)
+            except:
+                pass  # PyPDF2 heeft beperkte form support
+            
+            with open(output_path, 'wb') as output_file:
+                writer.write(output_file)
+            
+            return True
+        except Exception as e:
+            print(f"Waarschuwing bij PyPDF2: {e}")
+    
+    raise RuntimeError("Geen werkende PDF library gevonden. Installeer pdfrw of PyPDFForm.")
+
+def convert_character_sheet(input_path, template_path, output_dir):
+    """Hoofdfunctie voor conversie"""
+    print(f"Laden van input PDF: {input_path}")
+    
+    # Extraheer data
+    print("Data extraheren uit PDF...")
+    form_data, text = extract_data_from_pdf(input_path)
+    
+    if not text.strip() and not form_data:
+        print("Waarschuwing: Geen data gevonden in PDF. Mogelijk gescande afbeelding.")
+        print("OCR is nodig voor dit bestand.")
+        return False
+    
+    # Parse character data
+    print("Character data parsen...")
+    character_data = parse_character_data(form_data, text)
+    
+    print(f"\nGevonden character data:")
+    for key, value in character_data.items():
+        print(f"  {key}: {value}")
+    
+    # Bepaal output bestandsnaam - sanitize voor bestandssysteem
+    character_name = character_data.get('name', 'Character')
+    # Verwijder ongeldige karakters voor bestandsnamen
+    character_name = re.sub(r'[<>:"/\\|?*\n\r\t]', '', character_name)
+    character_name = character_name.replace(' ', '_')
+    # Beperk lengte
+    if len(character_name) > 100:
+        character_name = character_name[:100]
+    if not character_name or character_name.strip() == '':
+        character_name = 'Character'
+    
+    output_path = Path(output_dir) / f"{character_name}.pdf"
+    
+    # Vul template in
+    print(f"\nTemplate invullen...")
+    success = fill_pdf_form(template_path, output_path, character_data)
+    
+    if success:
+        print(f"\nSuccesvol geconverteerd!")
+        print(f"  Output: {output_path}")
+        return True
+    else:
+        print("\nFout bij invullen template")
+        return False
+
+def main():
+    """Main functie"""
+    if len(sys.argv) < 2:
+        print("Gebruik: python convert_character_sheet.py <input_pdf>")
+        print("  of: python convert_character_sheet.py")
+        print("     (gebruikt input/Mirrik.pdf als standaard)")
+        sys.exit(1)
+    
+    # Bepaal input bestand
+    if len(sys.argv) >= 2:
+        input_file = sys.argv[1]
+    else:
+        input_file = "input/Mirrik.pdf"
+    
+    # Controleer of bestand bestaat
+    if not os.path.exists(input_file):
+        print(f"Fout: Input bestand niet gevonden: {input_file}")
+        sys.exit(1)
+    
+    # Template en output paths
+    template_path = "template/Beginner_Friendly_Character_Sheet_A4_BW_Form_Fillable.pdf"
+    output_dir = "output"
+    
+    # Maak output directory aan
+    os.makedirs(output_dir, exist_ok=True)
+    
+    # Controleer template
+    if not os.path.exists(template_path):
+        print(f"Fout: Template niet gevonden: {template_path}")
+        sys.exit(1)
+    
+    # Voer conversie uit
+    success = convert_character_sheet(input_file, template_path, output_dir)
+    
+    sys.exit(0 if success else 1)
+
+if __name__ == "__main__":
+    main()
+
