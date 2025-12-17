@@ -361,6 +361,23 @@ def parse_character_data(form_data, text):
             # Normaliseer newlines (zorg dat het consistent is)
             proficiencies_text = re.sub(r'\n{3,}', '\n\n', proficiencies_text)  # Max 2 newlines achter elkaar
             data['proficiencies'] = proficiencies_text
+        
+        # Actions - extraheer uit Actions1 (en mogelijk Actions2) field
+        actions_parts = []
+        actions1_value = find_field_value(form_data, 'Actions1')
+        if actions1_value:
+            actions_parts.append(str(actions1_value).strip())
+        
+        actions2_value = find_field_value(form_data, 'Actions2')
+        if actions2_value:
+            actions_parts.append(str(actions2_value).strip())
+        
+        if actions_parts:
+            # Combineer beide parts als ze bestaan
+            actions_text = '\n\n'.join(actions_parts)
+            # Normaliseer newlines (vervang meerdere newlines met enkele)
+            actions_text = re.sub(r'\n{3,}', '\n\n', actions_text)  # Max 2 newlines achter elkaar
+            data['actions'] = actions_text
     
     # Fallback naar tekst parsing als form data niet beschikbaar
     if not data.get('name'):
@@ -738,6 +755,13 @@ def fill_pdf_form(template_path, output_path, character_data, defrol=False):
                 if proficiencies_field in template_fields:
                     filled_data[proficiencies_field] = character_data['proficiencies']
                     print(f"  Proficiencies -> {proficiencies_field}")
+            
+            # Voeg actions toe aan filled_data (in "OTHER COMBAT STUFF")
+            if character_data.get('actions'):
+                actions_field = 'Other Combat Stuff'
+                if actions_field in template_fields:
+                    filled_data[actions_field] = character_data['actions']
+                    print(f"  Actions -> {actions_field}")
             
             # Vul template in met gevonden fields - gebruik fill() methode
             if filled_data:
