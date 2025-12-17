@@ -214,6 +214,71 @@ def parse_character_data(form_data, text):
                     except (ValueError, TypeError):
                         data['proficiency_bonus'] = prof_value
                 break
+        
+        # Initiative
+        init_fields = ['Init', 'Initiative', 'INIT']
+        for field_name in init_fields:
+            if field_name in form_data and form_data[field_name]:
+                init_value = str(form_data[field_name]).strip()
+                # Behoud + of - teken voor weergave
+                if init_value.startswith('+') or init_value.startswith('-'):
+                    data['initiative'] = init_value
+                else:
+                    # Als het alleen een getal is, voeg + toe als positief
+                    try:
+                        init_num = int(init_value)
+                        data['initiative'] = f"+{init_num}" if init_num >= 0 else str(init_num)
+                    except (ValueError, TypeError):
+                        data['initiative'] = init_value
+                break
+        
+        # Speed/Movement - parseer verschillende speed waarden
+        speed_fields = ['Speed', 'Movement', 'MOVEMENT']
+        for field_name in speed_fields:
+            if field_name in form_data and form_data[field_name]:
+                speed_value = str(form_data[field_name]).strip()
+                # Parseer speed waarden (bijv. "30 ft. (Walking)" of "30 ft. (Walking), 20 ft. (Climbing)")
+                # Zoek naar waarde-type paren: "30 ft. (Walking)" -> 30, "20 ft. (Climbing)" -> 20
+                speed_values = []
+                
+                # Zoek naar patronen zoals "30 ft. (Walking)" of "30 (Walking)"
+                # Pattern: getal gevolgd door optioneel "ft." en dan type tussen haakjes
+                pattern = r'(\d+)\s*(?:ft\.?)?\s*\(([A-Za-z]+)\)'
+                matches = re.findall(pattern, speed_value)
+                
+                if matches:
+                    # Sorteer volgens voorkeursvolgorde van types
+                    type_order = ['Walking', 'Climbing', 'Flying', 'Swimming', 'Burrowing']
+                    sorted_matches = []
+                    for preferred_type in type_order:
+                        for value, speed_type in matches:
+                            if speed_type.lower() == preferred_type.lower():
+                                sorted_matches.append((value, speed_type))
+                    # Voeg resterende matches toe
+                    for value, speed_type in matches:
+                        if (value, speed_type) not in sorted_matches:
+                            sorted_matches.append((value, speed_type))
+                    
+                    # Extract alleen de waarden (getallen)
+                    speed_values = [value for value, _ in sorted_matches]
+                else:
+                    # Als geen paren gevonden, zoek naar losse getallen
+                    # Bijvoorbeeld: "30 ft." zonder type
+                    number_match = re.search(r'(\d+)\s*(?:ft\.?)?', speed_value)
+                    if number_match:
+                        speed_values = [number_match.group(1)]
+                
+                # Format als 30/20/40 (alleen waarden, gescheiden door /)
+                if speed_values:
+                    data['movement'] = '/'.join(speed_values)
+                else:
+                    # Fallback: probeer eerste getal te vinden
+                    fallback_match = re.search(r'(\d+)', speed_value)
+                    if fallback_match:
+                        data['movement'] = fallback_match.group(1)
+                    else:
+                        data['movement'] = speed_value
+                break
     
     # Fallback naar tekst parsing als form data niet beschikbaar
     if not data.get('name'):
@@ -313,6 +378,68 @@ def parse_character_data(form_data, text):
             else:
                 data['proficiency_bonus'] = f"+{prof_value}"
     
+    # Initiative uit tekst
+    init_match = re.search(r'Initiative[:\s]+([+-]?\d+)', text, re.IGNORECASE)
+    if init_match:
+        init_value = init_match.group(1)
+        if init_value.startswith('+') or init_value.startswith('-'):
+            data['initiative'] = init_value
+        else:
+            data['initiative'] = f"+{init_value}"
+    # Ook proberen met "Init"
+    if 'initiative' not in data:
+        init_short_match = re.search(r'Init[:\s]+([+-]?\d+)', text, re.IGNORECASE)
+        if init_short_match:
+            init_value = init_short_match.group(1)
+            if init_value.startswith('+') or init_value.startswith('-'):
+                data['initiative'] = init_value
+            else:
+                data['initiative'] = f"+{init_value}"
+    
+    # Speed/Movement uit tekst
+    if 'movement' not in data:
+        speed_match = re.search(r'Speed[:\s]+(.+?)(?:\n|$)', text, re.IGNORECASE)
+        if speed_match:
+            speed_value = speed_match.group(1).strip()
+            # Parseer speed waarden
+            speed_values = []
+            
+            # Zoek naar patronen zoals "30 ft. (Walking)" of "30 (Walking)"
+            pattern = r'(\d+)\s*(?:ft\.?)?\s*\(([A-Za-z]+)\)'
+            matches = re.findall(pattern, speed_value)
+            
+            if matches:
+                # Sorteer volgens voorkeursvolgorde van types
+                type_order = ['Walking', 'Climbing', 'Flying', 'Swimming', 'Burrowing']
+                sorted_matches = []
+                for preferred_type in type_order:
+                    for value, speed_type in matches:
+                        if speed_type.lower() == preferred_type.lower():
+                            sorted_matches.append((value, speed_type))
+                # Voeg resterende matches toe
+                for value, speed_type in matches:
+                    if (value, speed_type) not in sorted_matches:
+                        sorted_matches.append((value, speed_type))
+                
+                # Extract alleen de waarden (getallen)
+                speed_values = [value for value, _ in sorted_matches]
+            else:
+                # Als geen paren gevonden, zoek naar losse getallen
+                number_match = re.search(r'(\d+)\s*(?:ft\.?)?', speed_value)
+                if number_match:
+                    speed_values = [number_match.group(1)]
+            
+            # Format als 30/20/40 (alleen waarden, gescheiden door /)
+            if speed_values:
+                data['movement'] = '/'.join(speed_values)
+            else:
+                # Fallback: probeer eerste getal te vinden
+                fallback_match = re.search(r'(\d+)', speed_value)
+                if fallback_match:
+                    data['movement'] = fallback_match.group(1)
+                else:
+                    data['movement'] = speed_value
+    
     # HP
     hp_match = re.search(r'HP[:\s]+(\d+)', text, re.IGNORECASE)
     if hp_match:
@@ -357,6 +484,8 @@ def fill_pdf_form(template_path, output_path, character_data, defrol=False):
         'max hp': str(character_data.get('max_hp', '')),
         'passive_perception': str(character_data.get('passive_perception', '')),
         'proficiency_bonus': str(character_data.get('proficiency_bonus', '')),
+        'initiative': str(character_data.get('initiative', '')),
+        'movement': str(character_data.get('movement', '')),
         'strength': str(character_data.get('strength', '')),
         'dexterity': str(character_data.get('dexterity', '')),
         'constitution': str(character_data.get('constitution', '')),
@@ -388,6 +517,8 @@ def fill_pdf_form(template_path, output_path, character_data, defrol=False):
                 'max hp': 'Front_Max HP',
                 'passive_perception': 'Passive Perception',
                 'proficiency_bonus': 'Proficiency Bonus',
+                'initiative': 'Front_Initiative',
+                'movement': 'Front_Speed',
                 # Ability scores - zoek naar "Str Bonus", "Dex Bonus", etc.
                 'strength': None,  # Wordt later gemapped
                 'dexterity': None,
@@ -489,12 +620,31 @@ def fill_pdf_form(template_path, output_path, character_data, defrol=False):
             # Vul template in met gevonden fields - gebruik fill() methode
             if filled_data:
                 filled_pdf = template.fill(filled_data)
+                
+                # Probeer bestaand bestand te verwijderen als het bestaat (kan locked zijn)
+                if output_path.exists():
+                    try:
+                        output_path.unlink()
+                    except PermissionError:
+                        # Bestand is locked, probeer na korte wachttijd opnieuw
+                        import time
+                        time.sleep(0.5)
+                        try:
+                            output_path.unlink()
+                        except PermissionError:
+                            pass  # Laat het schrijven proberen, geeft betere error
+                
                 filled_pdf.write(str(output_path))
                 print(f"  {len(filled_data)} velden ingevuld")
                 return True
             else:
                 print("  Geen matching form fields gevonden in template")
                 print(f"  Beschikbare fields: {list(template_fields.keys())[:10]}...")
+        except PermissionError as pe:
+            print(f"Fout: Kan niet schrijven naar {output_path}")
+            print(f"  Het bestand is waarschijnlijk open in een PDF viewer of andere applicatie.")
+            print(f"  Sluit het bestand en probeer opnieuw.")
+            raise
         except Exception as e:
             print(f"Waarschuwing bij PyPDFForm: {e}")
             import traceback
@@ -518,9 +668,26 @@ def fill_pdf_form(template_path, output_path, character_data, defrol=False):
                                 field.update(pdfrw.PdfDict(V=value, Ff=1))
                                 break
             
+            # Probeer bestaand bestand te verwijderen als het bestaat
+            if Path(output_path).exists():
+                try:
+                    Path(output_path).unlink()
+                except PermissionError:
+                    import time
+                    time.sleep(0.5)
+                    try:
+                        Path(output_path).unlink()
+                    except PermissionError:
+                        pass
+            
             # Sla op
             pdfrw.PdfWriter().write(output_path, template)
             return True
+        except PermissionError as pe:
+            print(f"Fout: Kan niet schrijven naar {output_path}")
+            print(f"  Het bestand is waarschijnlijk open in een PDF viewer of andere applicatie.")
+            print(f"  Sluit het bestand en probeer opnieuw.")
+            raise
         except Exception as e:
             print(f"Waarschuwing bij pdfrw: {e}")
     
@@ -540,10 +707,27 @@ def fill_pdf_form(template_path, output_path, character_data, defrol=False):
             except:
                 pass  # PyPDF2 heeft beperkte form support
             
+            # Probeer bestaand bestand te verwijderen als het bestaat
+            if Path(output_path).exists():
+                try:
+                    Path(output_path).unlink()
+                except PermissionError:
+                    import time
+                    time.sleep(0.5)
+                    try:
+                        Path(output_path).unlink()
+                    except PermissionError:
+                        pass
+            
             with open(output_path, 'wb') as output_file:
                 writer.write(output_file)
             
             return True
+        except PermissionError as pe:
+            print(f"Fout: Kan niet schrijven naar {output_path}")
+            print(f"  Het bestand is waarschijnlijk open in een PDF viewer of andere applicatie.")
+            print(f"  Sluit het bestand en probeer opnieuw.")
+            raise
         except Exception as e:
             print(f"Waarschuwing bij PyPDF2: {e}")
     
