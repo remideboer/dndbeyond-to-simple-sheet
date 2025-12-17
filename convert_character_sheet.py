@@ -197,6 +197,23 @@ def parse_character_data(form_data, text):
                     break
                 except (ValueError, TypeError):
                     pass
+        
+        # Proficiency Bonus
+        prof_fields = ['ProfBonus', 'Proficiency Bonus', 'ProficiencyBonus', 'PB']
+        for field_name in prof_fields:
+            if field_name in form_data and form_data[field_name]:
+                prof_value = str(form_data[field_name]).strip()
+                # Verwijder + teken als het er is, maar behoud het voor weergave
+                if prof_value.startswith('+'):
+                    data['proficiency_bonus'] = prof_value
+                else:
+                    # Als het alleen een getal is, voeg + toe
+                    try:
+                        prof_num = int(prof_value)
+                        data['proficiency_bonus'] = f"+{prof_num}" if prof_num >= 0 else str(prof_num)
+                    except (ValueError, TypeError):
+                        data['proficiency_bonus'] = prof_value
+                break
     
     # Fallback naar tekst parsing als form data niet beschikbaar
     if not data.get('name'):
@@ -278,6 +295,24 @@ def parse_character_data(form_data, text):
         if pp_match:
             data['passive_perception'] = pp_match.group(1)
     
+    # Proficiency Bonus uit tekst
+    prof_match = re.search(r'Proficiency\s+Bonus[:\s]+([+-]?\d+)', text, re.IGNORECASE)
+    if prof_match:
+        prof_value = prof_match.group(1)
+        if prof_value.startswith('+') or prof_value.startswith('-'):
+            data['proficiency_bonus'] = prof_value
+        else:
+            data['proficiency_bonus'] = f"+{prof_value}"
+    # Ook proberen met "PB" of "Prof Bonus"
+    if 'proficiency_bonus' not in data:
+        pb_match = re.search(r'(?:PB|Prof\s+Bonus)[:\s]+([+-]?\d+)', text, re.IGNORECASE)
+        if pb_match:
+            prof_value = pb_match.group(1)
+            if prof_value.startswith('+') or prof_value.startswith('-'):
+                data['proficiency_bonus'] = prof_value
+            else:
+                data['proficiency_bonus'] = f"+{prof_value}"
+    
     # HP
     hp_match = re.search(r'HP[:\s]+(\d+)', text, re.IGNORECASE)
     if hp_match:
@@ -321,6 +356,7 @@ def fill_pdf_form(template_path, output_path, character_data, defrol=False):
         'hp': str(character_data.get('hp', '')),
         'max hp': str(character_data.get('max_hp', '')),
         'passive_perception': str(character_data.get('passive_perception', '')),
+        'proficiency_bonus': str(character_data.get('proficiency_bonus', '')),
         'strength': str(character_data.get('strength', '')),
         'dexterity': str(character_data.get('dexterity', '')),
         'constitution': str(character_data.get('constitution', '')),
@@ -351,6 +387,7 @@ def fill_pdf_form(template_path, output_path, character_data, defrol=False):
                 'hp': 'Front_Max HP',
                 'max hp': 'Front_Max HP',
                 'passive_perception': 'Passive Perception',
+                'proficiency_bonus': 'Proficiency Bonus',
                 # Ability scores - zoek naar "Str Bonus", "Dex Bonus", etc.
                 'strength': None,  # Wordt later gemapped
                 'dexterity': None,
