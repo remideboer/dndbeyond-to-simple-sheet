@@ -279,6 +279,25 @@ def parse_character_data(form_data, text):
                     else:
                         data['movement'] = speed_value
                 break
+        
+        # Hit Dice - parseer "4d8" format
+        hit_dice_fields = ['Total', 'Hit Dice', 'HitDice', 'HD']
+        for field_name in hit_dice_fields:
+            if field_name in form_data and form_data[field_name]:
+                hit_dice_value = str(form_data[field_name]).strip()
+                # Parseer format zoals "4d8" of "Total (4d8)"
+                # Verwijder "Total (" prefix als aanwezig
+                hit_dice_value = re.sub(r'^Total\s*\(?', '', hit_dice_value)
+                hit_dice_value = re.sub(r'\)\s*$', '', hit_dice_value)
+                
+                # Zoek naar pattern: getal gevolgd door d gevolgd door getal
+                hit_dice_match = re.match(r'(\d+)d(\d+)', hit_dice_value)
+                if hit_dice_match:
+                    hit_dice_count = hit_dice_match.group(1)  # "4"
+                    hit_die_type = f"d{hit_dice_match.group(2)}"  # "d8"
+                    data['hit_dice_total'] = hit_dice_count
+                    data['hit_die'] = hit_die_type
+                break
     
     # Fallback naar tekst parsing als form data niet beschikbaar
     if not data.get('name'):
@@ -440,6 +459,16 @@ def parse_character_data(form_data, text):
                 else:
                     data['movement'] = speed_value
     
+    # Hit Dice uit tekst
+    if 'hit_dice_total' not in data or 'hit_die' not in data:
+        # Zoek naar "Hit Dice" of "Total" met "4d8" format
+        hit_dice_match = re.search(r'(?:Hit\s+Dice|Total)[:\s(]*(\d+)d(\d+)', text, re.IGNORECASE)
+        if hit_dice_match:
+            hit_dice_count = hit_dice_match.group(1)  # "4"
+            hit_die_type = f"d{hit_dice_match.group(2)}"  # "d8"
+            data['hit_dice_total'] = hit_dice_count
+            data['hit_die'] = hit_die_type
+    
     # HP
     hp_match = re.search(r'HP[:\s]+(\d+)', text, re.IGNORECASE)
     if hp_match:
@@ -486,6 +515,8 @@ def fill_pdf_form(template_path, output_path, character_data, defrol=False):
         'proficiency_bonus': str(character_data.get('proficiency_bonus', '')),
         'initiative': str(character_data.get('initiative', '')),
         'movement': str(character_data.get('movement', '')),
+        'hit_dice_total': str(character_data.get('hit_dice_total', '')),
+        'hit_die': str(character_data.get('hit_die', '')),
         'strength': str(character_data.get('strength', '')),
         'dexterity': str(character_data.get('dexterity', '')),
         'constitution': str(character_data.get('constitution', '')),
@@ -519,6 +550,8 @@ def fill_pdf_form(template_path, output_path, character_data, defrol=False):
                 'proficiency_bonus': 'Proficiency Bonus',
                 'initiative': 'Front_Initiative',
                 'movement': 'Front_Speed',
+                'hit_dice_total': 'Front_Total Hit Dice',
+                'hit_die': 'Front_Hit Die',
                 # Ability scores - zoek naar "Str Bonus", "Dex Bonus", etc.
                 'strength': None,  # Wordt later gemapped
                 'dexterity': None,
