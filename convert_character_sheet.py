@@ -251,6 +251,15 @@ def parse_character_data(form_data, text):
                     data['race'] = race_val
                     break
         
+        # Background
+        background_fields = ['Background', 'BACKGROUND']
+        for field in background_fields:
+            if field in form_data and form_data[field]:
+                background_val = str(form_data[field]).strip()
+                if background_val:
+                    data['background'] = background_val
+                    break
+        
         # Level - zoek in "CLASS  LEVEL" fields
         for field, value in form_data.items():
             field_lower = field.lower()
@@ -716,6 +725,15 @@ def parse_character_data(form_data, text):
         if len(race_name) <= 30:
             data['race'] = race_name
     
+    # Background - alleen als nog niet gevonden in form data
+    if 'background' not in data:
+        background_match = re.search(r'Background[:\s]+(.+?)(?:\n|$)', text, re.IGNORECASE)
+        if background_match:
+            background_val = background_match.group(1).strip()
+            background_val = re.split(r'[\n\r]', background_val)[0].strip()
+            if background_val:
+                data['background'] = background_val
+    
     # AC (Armor Class)
     ac_match = re.search(r'AC[:\s]+(\d+)', text, re.IGNORECASE)
     if ac_match:
@@ -860,6 +878,7 @@ def fill_pdf_form(template_path, output_path, character_data, defrol=False):
         'level': str(character_data.get('level', '')),
         'class': str(character_data.get('class', '')),
         'race': str(character_data.get('race', '')),
+        'background': str(character_data.get('background', '')),
         'ac': str(character_data.get('ac', '')),
         'hp': str(character_data.get('hp', '')),
         'max hp': str(character_data.get('max_hp', '')),
@@ -895,6 +914,7 @@ def fill_pdf_form(template_path, output_path, character_data, defrol=False):
                 'level': 'Level',
                 'class': 'Class',
                 'race': 'Race',
+                'background': 'Background',
                 'ac': 'Front_AC',
                 'hp': 'Front_Max HP',
                 'max hp': 'Front_Max HP',
