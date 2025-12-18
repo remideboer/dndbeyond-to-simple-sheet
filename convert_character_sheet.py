@@ -200,6 +200,48 @@ def fill_skill_data(filled_data, template_fields, character_data, skill_name):
     
     return filled
 
+def filter_standard_actions(actions_text):
+    """
+    Filter standaard acties uit actions tekst.
+    Verwijdert het gedeelte met "=== ACTIONS ===" en de standaard acties lijst.
+    
+    Args:
+        actions_text: De ruwe actions tekst
+    
+    Returns:
+        Gefilterde actions tekst zonder standaard acties
+    """
+    if not actions_text:
+        return actions_text
+    
+    # Zoek naar "=== ACTIONS ===" en verwijder alles tot aan de eerste echte actie
+    # We zoeken naar het patroon en verwijderen alles vanaf "=== ACTIONS ===" 
+    # tot aan het einde van de standaard acties lijst (herkenbaar aan "Influence" als laatste item)
+    
+    # Pattern: "=== ACTIONS ===" + "Standard Actions" + de standaard acties lijst + optionele whitespace
+    # Gebruik een non-greedy match tot aan het einde van de standaard acties lijst
+    # Match alles vanaf "=== ACTIONS ===" tot aan "Influence" gevolgd door whitespace/lege regels
+    
+    # Eerste poging: match het hele blok vanaf "=== ACTIONS ===" tot aan het einde van de standaard lijst
+    pattern = r'=== ACTIONS ===.*?Standard Actions.*?Influence\s*\n*\s*\n*'
+    
+    filtered_text = re.sub(pattern, '', actions_text, flags=re.IGNORECASE | re.MULTILINE | re.DOTALL)
+    
+    # Als dat niet werkt, probeer een meer specifieke pattern
+    if filtered_text == actions_text:
+        # Probeer alleen de header en "Standard Actions" regel te verwijderen
+        filtered_text = re.sub(r'=== ACTIONS ===\s*\n?\s*Standard Actions\s*\n?', '', actions_text, flags=re.IGNORECASE | re.MULTILINE)
+        # Verwijder dan de standaard acties lijst
+        standard_actions = r'Attack, Magic, Dash, Disengage, Dodge, Help, Hide, Ready, Search, Utilize, Opportunity Attack, Grapple, Shove, Improvise, Two-Weapon Fighting, Interact with an Object, Study, Influence'
+        filtered_text = re.sub(standard_actions, '', filtered_text, flags=re.IGNORECASE)
+    
+    # Cleanup: verwijder lege regels aan het begin en normaliseer whitespace
+    filtered_text = filtered_text.lstrip()
+    # Verwijder meerdere opeenvolgende lege regels
+    filtered_text = re.sub(r'\n{3,}', '\n\n', filtered_text)
+    
+    return filtered_text
+
 def parse_character_data(form_data, text):
     """Parse character data uit form data en/of geëxtraheerde tekst"""
     data = {}
@@ -483,6 +525,8 @@ def parse_character_data(form_data, text):
             actions_text = '\n\n'.join(actions_parts)
             # Normaliseer newlines (vervang meerdere newlines met enkele)
             actions_text = re.sub(r'\n{3,}', '\n\n', actions_text)  # Max 2 newlines achter elkaar
+            # Filter standaard acties eruit
+            actions_text = filter_standard_actions(actions_text)
             data['actions'] = actions_text
         
         # Save Modifiers - extraheer uit SaveModifiers field (onderste veld na saving throw modifiers)
