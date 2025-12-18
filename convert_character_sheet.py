@@ -33,60 +33,6 @@ except ImportError:
     PYPDFFORM_AVAILABLE = False
     PdfWrapper = None
 
-def extract_all_field_names(pdf_path, output_file=None):
-    """
-    Extraheer alle invulbare veldnamen uit PDF en schrijf naar tekstbestand voor debugging.
-    
-    Args:
-        pdf_path: Pad naar input PDF
-        output_file: Pad naar output tekstbestand (optioneel, default: input_naam_fields.txt)
-    
-    Returns:
-        Dictionary met alle field namen en waarden
-    """
-    form_data = {}
-    
-    # Bepaal output bestandsnaam
-    if not output_file:
-        input_path = Path(pdf_path)
-        output_file = input_path.parent / f"{input_path.stem}_fields.txt"
-    
-    # Probeer form data te extraheren
-    if PYPDFFORM_AVAILABLE:
-        try:
-            pdf_wrapper = PdfWrapper(pdf_path)
-            form_data = pdf_wrapper.data
-        except Exception as e:
-            print(f"Waarschuwing: Kon form data niet extraheren: {e}")
-    
-    # Schrijf alle field namen naar bestand
-    try:
-        with open(output_file, 'w', encoding='utf-8') as f:
-            f.write(f"Alle invulbare veldnamen uit: {pdf_path}\n")
-            f.write(f"Aantal velden: {len(form_data)}\n")
-            f.write("=" * 80 + "\n\n")
-            
-            if form_data:
-                # Sorteer velden alfabetisch voor betere leesbaarheid
-                sorted_fields = sorted(form_data.items(), key=lambda x: x[0].lower())
-                
-                for field_name, field_value in sorted_fields:
-                    value_str = str(field_value).strip() if field_value else "(leeg)"
-                    # Beperk lengte van waarde voor leesbaarheid
-                    if len(value_str) > 100:
-                        value_str = value_str[:100] + "..."
-                    f.write(f"{field_name}\n")
-                    f.write(f"  Waarde: {value_str}\n")
-                    f.write("\n")
-            else:
-                f.write("Geen form fields gevonden in PDF.\n")
-        
-        print(f"Alle field namen opgeslagen naar: {output_file}")
-        return form_data
-    except Exception as e:
-        print(f"Fout bij schrijven field namen naar bestand: {e}")
-        return form_data
-
 def extract_data_from_pdf(pdf_path):
     """Extraheer data uit PDF bestand - probeer eerst form data, anders tekst"""
     form_data = {}
@@ -1591,10 +1537,6 @@ def fill_pdf_form(template_path, output_path, character_data, defrol=False):
 def convert_character_sheet(input_path, template_path, output_dir, defrol=False):
     """Hoofdfunctie voor conversie"""
     print(f"Laden van input PDF: {input_path}")
-    
-    # Extraheer alle field namen naar debug bestand
-    print("Field namen extraheren voor debugging...")
-    extract_all_field_names(input_path)
     
     # Extraheer data
     print("Data extraheren uit PDF...")
