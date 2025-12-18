@@ -1331,24 +1331,38 @@ def convert_character_sheet(input_path, template_path, output_dir, defrol=False)
     if not character_name or character_name.strip() == '':
         character_name = 'Character'
     
-    # Voeg -def suffix toe als defrol mode actief is
-    if defrol:
-        character_name = f"{character_name}-def"
+    # Genereer altijd 2 PDFs: normale versie en defrol versie
+    output_path_normal = Path(output_dir) / f"{character_name}.pdf"
+    output_path_defrol = Path(output_dir) / f"{character_name}-def.pdf"
     
-    output_path = Path(output_dir) / f"{character_name}.pdf"
+    success_normal = False
+    success_defrol = False
     
-    # Vul template in
-    print(f"\nTemplate invullen...")
-    if defrol:
-        print("  Defrol mode: AC wordt geconverteerd naar AC-10 modifier")
-    success = fill_pdf_form(template_path, output_path, character_data, defrol=defrol)
+    # Vul template in - normale versie
+    print(f"\nTemplate invullen (normale versie)...")
+    success_normal = fill_pdf_form(template_path, output_path_normal, character_data, defrol=False)
     
-    if success:
+    if success_normal:
+        print(f"  Normale versie: {output_path_normal}")
+    
+    # Vul template in - defrol versie
+    print(f"\nTemplate invullen (defrol versie)...")
+    print("  Defrol mode: AC wordt geconverteerd naar AC-10 modifier")
+    success_defrol = fill_pdf_form(template_path, output_path_defrol, character_data, defrol=True)
+    
+    if success_defrol:
+        print(f"  Defrol versie: {output_path_defrol}")
+    
+    if success_normal and success_defrol:
         print(f"\nSuccesvol geconverteerd!")
-        print(f"  Output: {output_path}")
+        print(f"  Output (normaal): {output_path_normal}")
+        print(f"  Output (defrol): {output_path_defrol}")
         return True
     else:
-        print("\nFout bij invullen template")
+        if not success_normal:
+            print("\nFout bij invullen template (normale versie)")
+        if not success_defrol:
+            print("\nFout bij invullen template (defrol versie)")
         return False
 
 def main():
