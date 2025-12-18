@@ -33,6 +33,60 @@ except ImportError:
     PYPDFFORM_AVAILABLE = False
     PdfWrapper = None
 
+def extract_all_field_names(pdf_path, output_file=None):
+    """
+    Extraheer alle invulbare veldnamen uit PDF en schrijf naar tekstbestand voor debugging.
+    
+    Args:
+        pdf_path: Pad naar input PDF
+        output_file: Pad naar output tekstbestand (optioneel, default: input_naam_fields.txt)
+    
+    Returns:
+        Dictionary met alle field namen en waarden
+    """
+    form_data = {}
+    
+    # Bepaal output bestandsnaam
+    if not output_file:
+        input_path = Path(pdf_path)
+        output_file = input_path.parent / f"{input_path.stem}_fields.txt"
+    
+    # Probeer form data te extraheren
+    if PYPDFFORM_AVAILABLE:
+        try:
+            pdf_wrapper = PdfWrapper(pdf_path)
+            form_data = pdf_wrapper.data
+        except Exception as e:
+            print(f"Waarschuwing: Kon form data niet extraheren: {e}")
+    
+    # Schrijf alle field namen naar bestand
+    try:
+        with open(output_file, 'w', encoding='utf-8') as f:
+            f.write(f"Alle invulbare veldnamen uit: {pdf_path}\n")
+            f.write(f"Aantal velden: {len(form_data)}\n")
+            f.write("=" * 80 + "\n\n")
+            
+            if form_data:
+                # Sorteer velden alfabetisch voor betere leesbaarheid
+                sorted_fields = sorted(form_data.items(), key=lambda x: x[0].lower())
+                
+                for field_name, field_value in sorted_fields:
+                    value_str = str(field_value).strip() if field_value else "(leeg)"
+                    # Beperk lengte van waarde voor leesbaarheid
+                    if len(value_str) > 100:
+                        value_str = value_str[:100] + "..."
+                    f.write(f"{field_name}\n")
+                    f.write(f"  Waarde: {value_str}\n")
+                    f.write("\n")
+            else:
+                f.write("Geen form fields gevonden in PDF.\n")
+        
+        print(f"Alle field namen opgeslagen naar: {output_file}")
+        return form_data
+    except Exception as e:
+        print(f"Fout bij schrijven field namen naar bestand: {e}")
+        return form_data
+
 def extract_data_from_pdf(pdf_path):
     """Extraheer data uit PDF bestand - probeer eerst form data, anders tekst"""
     form_data = {}
@@ -338,6 +392,42 @@ def parse_character_data(form_data, text):
                             break
                         except (ValueError, TypeError):
                             pass
+        
+        # Saving Throw Proficiency Ticks - extraheer uit SAVING THROWS frame
+        # De field namen zijn: StrProf, DexProf, ConProf, IntProf, WisProf, ChaProf
+        # De waarde is "•" (bullet) als aangevinkt, of leeg als niet aangevinkt
+        saving_throw_prof_mapping = {
+            'strength': 'StrProf',
+            'dexterity': 'DexProf',
+            'constitution': 'ConProf',
+            'intelligence': 'IntProf',
+            'wisdom': 'WisProf',
+            'charisma': 'ChaProf',
+        }
+        
+        for key, field_name in saving_throw_prof_mapping.items():
+            prof_tick = find_field_value(form_data, field_name)
+            
+            if prof_tick:
+                prof_tick_str = str(prof_tick).strip()
+                # Check of de waarde "•" (bullet character) is - dit betekent dat de tick is aangevinkt
+                # De bullet character kan ook worden weergegeven als verschillende unicode karakters
+                bullet_chars = ['•', '·', '●', '○', '▪', '▫', '\u2022', '\u25CF', '\u25E6']
+                # Check of de string een bullet character bevat (kan ook whitespace hebben)
+                is_checked = any(bullet in prof_tick_str for bullet in bullet_chars) or prof_tick_str in bullet_chars
+                
+                if is_checked:
+                    data[f'{key}_save_prof'] = True
+                    # Toon de exacte waarde voor debugging (escape speciale karakters)
+                    value_repr = repr(prof_tick_str) if prof_tick_str else '(leeg)'
+                    print(f"  {key} save proficiency tick gevonden: {field_name} = {value_repr} (aangevinkt)")
+                else:
+                    data[f'{key}_save_prof'] = False
+                    value_repr = repr(prof_tick_str) if prof_tick_str else '(leeg)'
+                    print(f"  {key} save proficiency tick niet aangevinkt: {field_name} = {value_repr}")
+            else:
+                data[f'{key}_save_prof'] = False
+                print(f"  {key} save proficiency tick veld niet gevonden: {field_name}")
         
         # AC en HP
         for field, value in form_data.items():
@@ -1083,7 +1173,8 @@ def fill_pdf_form(template_path, output_path, character_data, defrol=False):
                     bonus_field = f"{abbr} Bonus"
                     save_field = f"{abbr} Save"
                     
-                    # Bereken modifier
+                    # Bereken modifier voor Bonus (altijd uit ability score)
+                    modifier = None
                     try:
                         score = int(value)
                         modifier = (score - 10) // 2
@@ -1096,10 +1187,43 @@ def fill_pdf_form(template_path, output_path, character_data, defrol=False):
                         used_fields.add(bonus_field)
                         print(f"  Mapping: {key} modifier -> {bonus_field} = {mod_str}")
                     
+                    # Bereken Save waarde: Bonus + Proficiency Bonus (als tick aanwezig)
                     if save_field in template_fields:
-                        filled_data[save_field] = mod_str
+                        # Start met de bonus waarde (modifier)
+                        if modifier is not None:
+                            save_modifier = modifier  # Dit is al een integer
+                        else:
+                            # Als modifier niet kon worden berekend, gebruik fallback
+                            save_modifier = 0
+                            print(f"  Waarschuwing: Kon modifier niet berekenen voor {key}, gebruik 0 als basis")
+                        
+                        # Check of er een proficiency tick is voor deze saving throw
+                        has_prof_tick = character_data.get(f'{key}_save_prof', False)
+                        print(f"  Debug {key} save: has_prof_tick = {has_prof_tick}, modifier = {save_modifier}")
+                        
+                        if has_prof_tick:
+                            # Haal proficiency bonus op en tel op bij modifier
+                            prof_bonus_str = character_data.get('proficiency_bonus', '')
+                            print(f"  Debug {key} save: proficiency_bonus = '{prof_bonus_str}'")
+                            if prof_bonus_str:
+                                try:
+                                    # Parse proficiency bonus (kan "+2" of "2" zijn)
+                                    prof_bonus_clean = prof_bonus_str.replace('+', '').strip()
+                                    prof_bonus = int(prof_bonus_clean)
+                                    save_modifier = save_modifier + prof_bonus
+                                    print(f"  {key} save: {save_modifier - prof_bonus} (bonus) + {prof_bonus} (proficiency) = {save_modifier}")
+                                except (ValueError, TypeError):
+                                    # Als parsing faalt, gebruik alleen modifier
+                                    print(f"  Waarschuwing: Kon proficiency bonus niet parsen voor {key} save: {prof_bonus_str}")
+                        
+                        # Format als modifier string
+                        save_mod_str = f"+{save_modifier}" if save_modifier >= 0 else str(save_modifier)
+                        filled_data[save_field] = save_mod_str
                         used_fields.add(save_field)
-                        print(f"  Mapping: {key} save -> {save_field} = {mod_str}")
+                        if has_prof_tick:
+                            print(f"  Mapping: {key} save -> {save_field} = {save_mod_str} (bonus + proficiency)")
+                        else:
+                            print(f"  Mapping: {key} save -> {save_field} = {save_mod_str} (alleen bonus)")
             
             # Dan partial matches voor overige velden
             for key, value in field_mapping.items():
@@ -1467,6 +1591,10 @@ def fill_pdf_form(template_path, output_path, character_data, defrol=False):
 def convert_character_sheet(input_path, template_path, output_dir, defrol=False):
     """Hoofdfunctie voor conversie"""
     print(f"Laden van input PDF: {input_path}")
+    
+    # Extraheer alle field namen naar debug bestand
+    print("Field namen extraheren voor debugging...")
+    extract_all_field_names(input_path)
     
     # Extraheer data
     print("Data extraheren uit PDF...")
