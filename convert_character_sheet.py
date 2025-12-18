@@ -628,6 +628,20 @@ def parse_character_data(form_data, text):
             elif spellcasting_ability or spell_save_dc:
                 print(f"  Waarschuwing: Spell Attack Bonus niet gevonden (ability={bool(spellcasting_ability)}, save_dc={bool(spell_save_dc)})")
         
+        # Spell Slot Headers - extraheer spellSlotHeaderN velden (N = 1, 2, 3, etc., skip 0)
+        spell_slots = {}
+        for i in range(1, 10):  # Check spellSlotHeader1 t/m spellSlotHeader9
+            slot_field_name = f'spellSlotHeader{i}'
+            slot_value = find_field_value(form_data, slot_field_name)
+            if slot_value:
+                slot_value_str = str(slot_value).strip()
+                if slot_value_str:  # Alleen opslaan als er een waarde is
+                    spell_slots[i] = slot_value_str
+                    print(f"  Spell slot level {i} gevonden: {slot_value_str}")
+        
+        if spell_slots:
+            data['spell_slots'] = spell_slots
+        
         # Save Modifiers - extraheer uit SaveModifiers field (onderste veld na saving throw modifiers)
         save_modifiers_value = find_field_value(form_data, 'SaveModifiers')
         if save_modifiers_value:
@@ -1285,6 +1299,15 @@ def fill_pdf_form(template_path, output_path, character_data, defrol=False):
                     if spellcasting_line_parts:
                         spellcasting_line = ', '.join(spellcasting_line_parts)
                         spellcasting_parts.append(spellcasting_line)
+                        
+                        # Voeg spell slots toe (als aanwezig)
+                        if character_data.get('spell_slots'):
+                            spell_slots = character_data['spell_slots']
+                            # Sorteer op level (key) en voeg toe
+                            for level in sorted(spell_slots.keys()):
+                                slot_value = spell_slots[level]
+                                spellcasting_parts.append(f"Level {level}: {slot_value}")
+                        
                         parts.append('\n'.join(spellcasting_parts))
                 
                 # Voeg actions toe (als aanwezig)
