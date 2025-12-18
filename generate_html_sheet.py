@@ -68,9 +68,10 @@ def generate_html(character_data, output_path):
         else:
             ability_modifiers[key] = get_value(f'{key}_mod', '')
     
-    # Weapons
+    # Weapons - gebruik alle weapons uit input, geen limiet
     weapons = character_data.get('weapons', [])
-    while len(weapons) < 3:
+    # Als er geen weapons zijn, voeg minstens 1 lege rij toe voor gebruikersinvoer
+    if not weapons:
         weapons.append({'name': '', 'atk_bonus': '', 'damage': ''})
     
     # Spell slots
@@ -139,6 +140,11 @@ def generate_html(character_data, output_path):
             padding: 0;
         }}
         
+        @page {{
+            size: A4 landscape;
+            margin: 10mm;
+        }}
+        
         body {{
             font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
             background-color: #f5f5f5;
@@ -147,7 +153,8 @@ def generate_html(character_data, output_path):
         }}
         
         .character-sheet {{
-            max-width: 1200px;
+            max-width: 1400px;
+            width: 100%;
             margin: 0 auto;
             background: white;
             padding: 30px;
@@ -621,6 +628,10 @@ def generate_html(character_data, output_path):
         }}
         
         @media print {{
+            @page {{
+                size: A4 landscape;
+                margin: 10mm;
+            }}
             body {{
                 background: white;
                 padding: 0;
@@ -628,6 +639,7 @@ def generate_html(character_data, output_path):
             .character-sheet {{
                 box-shadow: none;
                 padding: 20px;
+                max-width: 100%;
             }}
         }}
     </style>
@@ -795,12 +807,15 @@ def generate_html(character_data, output_path):
                         <tbody>
 """
     
-    # Add weapon rows
-    for i, weapon in enumerate(weapons[:3], 1):
+    # Add weapon rows - gebruik alle weapons, geen limiet
+    for i, weapon in enumerate(weapons, 1):
+        # Format ATK bonus: als het al "1d20 +" bevat, gebruik het zoals het is, anders voeg toe
+        atk_bonus = weapon.get('atk_bonus', '')
+        atk_display = f"1d20 + {atk_bonus}" if atk_bonus and not atk_bonus.startswith('1d20') else (atk_bonus if atk_bonus else '1d20 +')
         html_content += f"""
                             <tr>
                                 <td><input type="text" name="weapon_name_{i}" value="{weapon.get('name', '')}" placeholder="Weapon Name"></td>
-                                <td><input type="text" name="weapon_atk_{i}" value="1d20 + {weapon.get('atk_bonus', '')}" placeholder="1d20 +"></td>
+                                <td><input type="text" name="weapon_atk_{i}" value="{atk_display}" placeholder="1d20 +"></td>
                                 <td><input type="text" name="weapon_damage_{i}" value="{weapon.get('damage', '')}" placeholder="Damage"></td>
                             </tr>
 """

@@ -506,7 +506,7 @@ def parse_character_data(form_data, text):
                     data['hit_die'] = hit_die_type
                 break
         
-        # Weapon Attacks - extraheer eerste 3 weapons
+        # Weapon Attacks - extraheer alle weapons (geen limiet voor HTML)
         weapons = []
         for i in range(1, 7):  # Check Wpn 1-6
             name_field_pattern = 'Wpn Name' if i == 1 else f'Wpn Name {i}'
@@ -529,10 +529,6 @@ def parse_character_data(form_data, text):
                     'atk_bonus': atk_bonus,
                     'damage': damage
                 })
-                
-                # Stop bij 3 weapons
-                if len(weapons) >= 3:
-                    break
         
         if weapons:
             data['weapons'] = weapons
