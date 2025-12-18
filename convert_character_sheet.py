@@ -529,6 +529,69 @@ def parse_character_data(form_data, text):
             actions_text = filter_standard_actions(actions_text)
             data['actions'] = actions_text
         
+        # Spellcasting - extraheer spellcasting ability, spell save DC, en spell attack bonus
+        spellcasting_ability = find_field_value(form_data, 'SpellcastingAbility')
+        if not spellcasting_ability:
+            spellcasting_ability = find_field_value(form_data, 'Spellcasting Ability')
+        if not spellcasting_ability:
+            # Probeer andere varianten
+            for field, value in form_data.items():
+                field_lower = field.lower()
+                if 'spellcasting' in field_lower and 'ability' in field_lower:
+                    spellcasting_ability = value
+                    break
+        
+        spell_save_dc = find_field_value(form_data, 'SpellSaveDC')
+        if not spell_save_dc:
+            spell_save_dc = find_field_value(form_data, 'Spell Save DC')
+        if not spell_save_dc:
+            # Probeer andere varianten
+            for field, value in form_data.items():
+                field_lower = field.lower()
+                if 'spell' in field_lower and 'save' in field_lower and 'dc' in field_lower:
+                    spell_save_dc = value
+                    break
+        
+        spell_attack_bonus = find_field_value(form_data, 'SpellAttackBonus')
+        if not spell_attack_bonus:
+            spell_attack_bonus = find_field_value(form_data, 'Spell Attack Bonus')
+        if not spell_attack_bonus:
+            spell_attack_bonus = find_field_value(form_data, 'SpellAttack')
+        if not spell_attack_bonus:
+            spell_attack_bonus = find_field_value(form_data, 'Spell Attack')
+        if not spell_attack_bonus:
+            spell_attack_bonus = find_field_value(form_data, 'Spell Atk Bonus')
+        if not spell_attack_bonus:
+            spell_attack_bonus = find_field_value(form_data, 'SpellAtkBonus')
+        if not spell_attack_bonus:
+            # Probeer andere varianten - zoek naar velden met spell en attack/atk/bonus
+            for field, value in form_data.items():
+                field_lower = field.lower()
+                # Match spell + (attack of atk) of spell + bonus (maar niet save)
+                if 'spell' in field_lower:
+                    if ('attack' in field_lower or 'atk' in field_lower) and 'save' not in field_lower:
+                        spell_attack_bonus = value
+                        break
+                    elif 'bonus' in field_lower and 'save' not in field_lower and 'dc' not in field_lower:
+                        spell_attack_bonus = value
+                        break
+        
+        # Debug: toon alle spell-gerelateerde velden als spell_attack_bonus niet gevonden is
+        if not spell_attack_bonus and (spellcasting_ability or spell_save_dc):
+            spell_fields = [field for field in form_data.keys() if 'spell' in field.lower()]
+            if spell_fields:
+                print(f"  Debug: Gevonden spell-gerelateerde velden: {spell_fields[:10]}")  # Toon eerste 10
+        
+        # Sla alleen op als ten minste één veld is gevonden
+        if spellcasting_ability or spell_save_dc or spell_attack_bonus:
+            data['spellcasting_ability'] = str(spellcasting_ability).strip() if spellcasting_ability else ''
+            data['spell_save_dc'] = str(spell_save_dc).strip() if spell_save_dc else ''
+            data['spell_attack_bonus'] = str(spell_attack_bonus).strip() if spell_attack_bonus else ''
+            if spell_attack_bonus:
+                print(f"  Spell Attack Bonus gevonden: {spell_attack_bonus}")
+            elif spellcasting_ability or spell_save_dc:
+                print(f"  Waarschuwing: Spell Attack Bonus niet gevonden (ability={bool(spellcasting_ability)}, save_dc={bool(spell_save_dc)})")
+        
         # Save Modifiers - extraheer uit SaveModifiers field (onderste veld na saving throw modifiers)
         save_modifiers_value = find_field_value(form_data, 'SaveModifiers')
         if save_modifiers_value:
@@ -1124,12 +1187,50 @@ def fill_pdf_form(template_path, output_path, character_data, defrol=False):
                     filled_data[proficiencies_field] = character_data['proficiencies']
                     print(f"  Proficiencies -> {proficiencies_field}")
             
-            # Voeg actions toe aan filled_data (in "OTHER COMBAT STUFF")
-            if character_data.get('actions'):
-                actions_field = 'Other Combat Stuff'
-                if actions_field in template_fields:
-                    filled_data[actions_field] = character_data['actions']
-                    print(f"  Actions -> {actions_field}")
+            # Voeg spellcasting en actions toe aan filled_data (in "OTHER COMBAT STUFF")
+            actions_field = 'Other Combat Stuff'
+            if actions_field in template_fields:
+                parts = []
+                
+                # Voeg spellcasting informatie toe als eerste (als aanwezig)
+                if (character_data.get('spellcasting_ability') or 
+                    character_data.get('spell_save_dc') or 
+                    character_data.get('spell_attack_bonus')):
+                    spellcasting_parts = []
+                    spellcasting_parts.append('=== SPELCASTING ===')
+                    
+                    ability = str(character_data.get('spellcasting_ability', '')).strip()
+                    save_dc = str(character_data.get('spell_save_dc', '')).strip()
+                    attack_bonus = str(character_data.get('spell_attack_bonus', '')).strip()
+                    
+                    # Bouw spellcasting regel op met alleen velden die waarden hebben
+                    spellcasting_line_parts = []
+                    if ability:
+                        spellcasting_line_parts.append(f"Ability: {ability}")
+                    if save_dc:
+                        spellcasting_line_parts.append(f"Save DC: {save_dc}")
+                    if attack_bonus:
+                        spellcasting_line_parts.append(f"ATK: {attack_bonus}")
+                    
+                    if spellcasting_line_parts:
+                        spellcasting_line = ', '.join(spellcasting_line_parts)
+                        spellcasting_parts.append(spellcasting_line)
+                        parts.append('\n'.join(spellcasting_parts))
+                
+                # Voeg actions toe (als aanwezig)
+                if character_data.get('actions'):
+                    if parts:  # Als er al spellcasting is, voeg lege regel toe
+                        parts.append('')
+                    parts.append(character_data['actions'])
+                
+                # Combineer alle parts
+                if parts:
+                    combined_text = '\n'.join(parts)
+                    filled_data[actions_field] = combined_text
+                    if character_data.get('spellcasting_ability') or character_data.get('spell_save_dc') or character_data.get('spell_attack_bonus'):
+                        print(f"  Spellcasting -> {actions_field}")
+                    if character_data.get('actions'):
+                        print(f"  Actions -> {actions_field}")
             
             # ========================================================================
             # SKILLS INVULLING - Rij voor rij in volgorde (moet overeenkomen met extractie)
