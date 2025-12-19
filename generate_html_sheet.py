@@ -110,16 +110,23 @@ def generate_html(character_data, output_path):
         else:
             other_combat_stuff = character_data['actions']
     
-    # Stuff I Can Do 01 (Save Modifiers, Defenses, Senses)
+    # Stuff I Can Do 01 (Save Modifiers, Spell Names, Defenses, Senses)
     stuff_01_parts = []
+    # Voeg save modifiers toe met header (als eerste)
     if character_data.get('save_modifiers'):
         stuff_01_parts.append(f"=== SAVING THROWS ===\n{character_data['save_modifiers']}")
+    # Voeg spell names toe na SAVING THROWS (met lege regel ertussen)
+    if character_data.get('spell_names'):
+        if stuff_01_parts:  # Als er al SAVING THROWS is, voeg lege regel toe
+            stuff_01_parts.append('')
+        spell_names_text = '\n'.join(character_data['spell_names'])
+        stuff_01_parts.append(f"=== SPELLS ===\n{spell_names_text}")
     if character_data.get('defenses'):
-        if stuff_01_parts:
+        if stuff_01_parts:  # Als er al andere parts zijn, voeg lege regel toe
             stuff_01_parts.append('')
         stuff_01_parts.append(f"=== DEFENSES ===\n{character_data['defenses']}")
     if character_data.get('additional_senses'):
-        if stuff_01_parts:
+        if stuff_01_parts:  # Als er al andere parts zijn, voeg lege regel toe
             stuff_01_parts.append('')
         stuff_01_parts.append(f"=== SENSES ===\n{character_data['additional_senses']}")
     stuff_01 = '\n'.join(stuff_01_parts)

@@ -634,9 +634,32 @@ def parse_character_data(form_data, text):
                 if slot_value_str:  # Alleen opslaan als er een waarde is
                     spell_slots[i] = slot_value_str
                     print(f"  Spell slot level {i} gevonden: {slot_value_str}")
-        
+
         if spell_slots:
             data['spell_slots'] = spell_slots
+        
+        # Spell Names - extraheer spellNameN velden (N = 1, 2, 3, etc.)
+        spell_names = []
+        # Check eerst spellName zonder nummer
+        spell_value = find_field_value(form_data, 'spellName')
+        if spell_value:
+            spell_value_str = str(spell_value).strip()
+            if spell_value_str:
+                spell_names.append(spell_value_str)
+                print(f"  Spell name (zonder nummer) gevonden: {spell_value_str}")
+        
+        # Check spellName1 t/m spellName99 (ruime limiet)
+        for i in range(1, 100):
+            spell_field_name = f'spellName{i}'
+            spell_value = find_field_value(form_data, spell_field_name)
+            if spell_value:
+                spell_value_str = str(spell_value).strip()
+                if spell_value_str:  # Alleen opslaan als er een waarde is
+                    spell_names.append(spell_value_str)
+                    print(f"  Spell name {i} gevonden: {spell_value_str}")
+
+        if spell_names:
+            data['spell_names'] = spell_names
         
         # Save Modifiers - extraheer uit SaveModifiers field (onderste veld na saving throw modifiers)
         save_modifiers_value = find_field_value(form_data, 'SaveModifiers')
@@ -1233,13 +1256,21 @@ def fill_pdf_form(template_path, output_path, character_data, defrol=False):
             if save_modifiers_field in template_fields:
                 parts = []
                 
-                # Voeg save modifiers toe met header
+                # Voeg save modifiers toe met header (als eerste)
                 if character_data.get('save_modifiers'):
                     parts.append(f"=== SAVING THROWS ===\n{character_data['save_modifiers']}")
                 
+                # Voeg spell names toe na SAVING THROWS (met lege regel ertussen)
+                if character_data.get('spell_names'):
+                    if parts:  # Als er al SAVING THROWS is, voeg lege regel toe
+                        parts.append('')
+                    spell_names_text = '\n'.join(character_data['spell_names'])
+                    parts.append(f"=== SPELLS ===\n{spell_names_text}")
+                    print(f"  Spell Names ({len(character_data['spell_names'])} spells) -> {save_modifiers_field}")
+                
                 # Voeg defenses toe met lege regel en header
                 if character_data.get('defenses'):
-                    if parts:  # Als er al save modifiers zijn, voeg lege regel toe
+                    if parts:  # Als er al andere parts zijn, voeg lege regel toe
                         parts.append('')
                     parts.append(f"=== DEFENSES ===\n{character_data['defenses']}")
                 
